@@ -130,6 +130,7 @@ test('the real reflection registry accepts the contribution', async () => {
     // And the endpoint really is readable back, which is what the mount needs.
     assert.notEqual(ctx.typert.remotes.get('codexAuth/status'), undefined)
     assert.notEqual(ctx.typert.remotes.get('codexAuth/answer'), undefined)
+    assert.notEqual(ctx.typert.remotes.get('codexAuth/quota'), undefined)
   } finally {
     await ctx.fiber.dispose()
   }
@@ -157,7 +158,7 @@ test('the declared methods match the host service', async () => {
   const contribution = await contributionOf()
   assert.deepEqual(
     contribution.descriptors.map((descriptor) => descriptor.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota'],
   )
   // The one method with an argument: its wire field has to be the host
   // method's own parameter name, which the SRC descriptor derives from the

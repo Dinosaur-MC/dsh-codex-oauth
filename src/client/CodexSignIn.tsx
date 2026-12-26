@@ -44,6 +44,7 @@ export interface CodexSignInProps {
    * becomes invisible — or freezing `undefined` forever.
    */
   readonly getApi: () => CodexApi | undefined
+  readonly onAuthChange: () => void
   readonly t: (key: MessageKey) => string
 }
 
@@ -74,7 +75,7 @@ function phaseOf(status: CodexStatus | null): AttemptView['phase'] {
  * @param props - the mounted Remote namespace and the bound dictionary.
  * @returns the card.
  */
-export function CodexSignIn({ getApi, t }: CodexSignInProps): ReactElement {
+export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): ReactElement {
   const [remote, setRemote] = useState<RemotePhase>('connecting')
   const [status, setStatus] = useState<CodexStatus | null>(null)
   const [flash, setFlash] = useState<Flash | null>(null)
@@ -142,6 +143,12 @@ export function CodexSignIn({ getApi, t }: CodexSignInProps): ReactElement {
   }, [remote, reload])
 
   const phase = phaseOf(status)
+  const signedIn = status?.signedIn
+  const previous = useRef(signedIn)
+  useEffect(() => {
+    if (previous.current !== undefined && previous.current !== signedIn) onAuthChange()
+    previous.current = signedIn
+  }, [signedIn, onAuthChange])
 
   // Follow one running attempt. The attempt itself lives on the host, so a
   // re-render, a closed panel or a reloaded page never loses it.
@@ -256,7 +263,6 @@ export function CodexSignIn({ getApi, t }: CodexSignInProps): ReactElement {
     }
   }, [noticeUrl, noticeCode])
 
-  const signedIn = status?.signedIn === true
   const running = phase === 'running'
   const ready = status?.ready !== false
   const canSignIn = ready && status?.flowAvailable === true

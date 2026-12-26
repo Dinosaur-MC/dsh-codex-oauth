@@ -1,4 +1,8 @@
-# dsh-codex-oauth
+# dsh-codex-oauth · 额度显示版（非官方 Fork）
+
+基于 [callqh/dsh-codex-oauth v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18)，原作者 Liuqh233，保留 [MIT 许可](LICENSE)。本分支由 [zc1378273677-create](https://github.com/zc1378273677-create) 维护，不代表上游、OpenAI 或 DeepSeek。
+
+**本 Fork 的改动**：增加模型选择器旁的订阅额度、分窗口重置倒计时和刷新，修补退出登录后可能残留旧额度的问题。保留原 OAuth 和 KEYLESS 路由。新增的宿主请求及隐私边界见 [安全说明](SECURITY.md)。额度功能已通过模拟测试，尚未用真实账号实测。下方原有登录截图和集成验证记录来自上游。
 
 **在 DeepSeek Harness 里用 ChatGPT Plus / Pro 订阅登录 OpenAI Codex。**
 
@@ -11,7 +15,7 @@ Harness 其实已经把 Codex 该有的都带上了：OAuth 流程、token 刷�
 `chatgpt.com/backend-api` 的传输层。唯独缺一个发起登录的入口——`openai-codex` 的
 flow 早就注册好了，但没有任何地方去调它。
 
-这个插件就是那一行调用，仅此而已。它不实现 OAuth，不存 token，也不管刷新。
+这个插件提供登录入口和对话框里的订阅额度查询。它不实现 OAuth，不另存 token，也不负责刷新 token。
 
 ## 主要流程
 
@@ -25,7 +29,7 @@ flow 早就注册好了，但没有任何地方去调它。
 
 ```text
 请为我现在使用的 profile 安装这个 DeepSeek Harness 插件：
-https://github.com/callqh/dsh-codex-oauth
+https://github.com/zc1378273677-create/dsh-codex-oauth
 装完做验证。确切步骤在那个仓库的 INSTALL.md 里。
 
 硬性要求：
@@ -59,7 +63,7 @@ ChatGPT OAuth。这里写上 `apiKeyEnv`，认证就变成 API Key 了，订阅�
 **2. 装插件。** 桌面端用应用内的插件管理器——CLI 不管理那个 profile。其它情况：
 
 ```sh
-dsh plugin --profile web add github:callqh/dsh-codex-oauth
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
 ```
 
 **3. 重启。** profile 的 bundle 列表是启动时组装的，不重启不会加载。
@@ -76,9 +80,17 @@ dsh plugin --profile web add github:callqh/dsh-codex-oauth
 登录后卡片会显示脱敏账号、套餐和 token 有效期，而且不用刷新页面就会切过去。点退出
 登录就把凭证删掉。
 
+### 查看剩余额度
+
+选择 `openai-codex` 后，模型选择器旁的圆环显示各窗口中**最低的剩余百分比**，不是当前对话的上下文占用。点击圆环即可查看各窗口（例如 5 小时、7 天）的剩余比例、重置倒计时和更新时间，也可以手动刷新。
+
+控件每 5 分钟及窗口重置时重新查询。倒计时在本地运行，不会每秒请求接口。切换到其他供应商即隐藏并停止定时查询；新会话尚未提供供应商信息时不显示。需要宿主提供 `conversation.input.right`、`modelSelection.next` 和 `useDocumentPortal`。
+
+`—` 表示暂时读不到额度，并非已经用完。点击查看原因。若授权过期，插件不会自行续期；正常使用 Codex 让 pi-ai 刷新凭证后再查，或重新登录。
+
 ## 验证到什么程度
 
-- `npm test` —— 45 个用例，含安装包回归验证。
+- `npm test` —— 包括安装包回归验证、模拟额度响应和控件交互测试，不访问真实账号。
 - `npm run stage-verify -- --browser` —— 在一个由真实 profile 补丁层搭出来的一次性
   profile 里跑 26 项检查，其中包括对真实 flow 发起两条登录分支再撤回，以及用真实
   浏览器把卡片渲染出来。
@@ -131,7 +143,7 @@ npm test
 ## 安全
 
 token 只留在宿主侧。凭证只存一份——harness 凭证库里 `llm-pi-ai/openai-codex` 那条
-记录，由 pi-ai 按它自己的格式写入——浏览器端只拿得到脱敏账号、套餐等级和有效期。
+记录，由 pi-ai 按它自己的格式写入。宿主用现有 OAuth 凭证向 ChatGPT 查询额度，浏览器端只拿到脱敏登录信息和额度摘要。
 完整边界见 [SECURITY.md](SECURITY.md)。
 
 ## 许可

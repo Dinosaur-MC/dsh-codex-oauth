@@ -19,10 +19,12 @@ export { CodexAuthService, CodexAuthService as default } from './service.ts'
 export type {
   AttemptPhase,
   AttemptView,
+  CodexQuota,
   CodexStatus,
   NoticeView,
   PromptOptionView,
   PromptView,
+  QuotaWindow,
 } from './wire.ts'
 
 /** This plugin's own name. */

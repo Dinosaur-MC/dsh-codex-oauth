@@ -24,7 +24,7 @@
  *
  * @module dsh-codex-oauth/client/api
  */
-import type { AttemptView, CodexStatus } from '../wire.ts'
+import type { AttemptView, CodexQuota, CodexStatus } from '../wire.ts'
 
 /** The Remote namespace, which is the host Service key. */
 export const NAMESPACE = 'codexAuth'
@@ -155,7 +155,7 @@ function unary(method: string, parameters: readonly string[] = []): MethodDescri
   }
 }
 
-/** The five methods the host Service exports, in declaration order. */
+/** The methods the host Service exports, in declaration order. */
 export const CONTRIBUTION: RemoteContribution = Object.freeze({
   package: PACKAGE,
   descriptors: [
@@ -165,6 +165,7 @@ export const CONTRIBUTION: RemoteContribution = Object.freeze({
     unary('answer', ['value']),
     unary('cancel'),
     unary('signOut'),
+    unary('quota'),
   ],
 })
 
@@ -175,6 +176,7 @@ export interface CodexApi {
   answer(value: string): Promise<RemoteResponse<AttemptView>>
   cancel(): Promise<RemoteResponse<AttemptView>>
   signOut(): Promise<RemoteResponse<CodexStatus>>
+  quota(): Promise<RemoteResponse<CodexQuota>>
 }
 
 /**

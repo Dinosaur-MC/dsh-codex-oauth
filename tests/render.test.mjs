@@ -99,7 +99,7 @@ async function loadFace() {
       registration = value
     },
   }
-  await import(`${pathToFileURL(BUNDLE).href}?render=${String(Date.now())}`)
+  await import(`${pathToFileURL(BUNDLE).href}?render=${String(Date.now())}-${Math.random()}`)
   const host = (names) => (specifier) => {
     if (specifier === 'react') return React
     if (specifier === 'react/jsx-runtime') return { Fragment, jsx, jsxs }
@@ -115,21 +115,21 @@ async function loadFace() {
 }
 
 /**
- * Wire the plugin face up to a stand-in context and produce a card element.
+ * Wire the plugin face up to a stand-in context and collect both registrations.
  *
  * `get` is how the card reaches the Remote namespace, and returning `undefined`
  * from it stands in for a mount that never resolved — the failure this suite has
  * to be able to see, because in the app it is otherwise invisible.
  *
  * @param api - what the card's Remote calls should answer, or undefined.
- * @returns the card element for the Codex provider row.
+ * @returns the settings and composer slot entries.
  */
-async function mountCard(api) {
+async function mountSlots(api) {
   const face = await loadFace()
   const slots = []
   const ctx = {
     effect(callback) { callback() },
-    inject() {},
+    inject(keys, callback) { if (keys[0] === 'remote.codexAuth') callback(ctx) },
     get(service) { return service === 'remote.codexAuth' ? api : undefined },
     locale: { register: () => () => {}, bind: () => (key) => key },
     slots: {
@@ -139,8 +139,14 @@ async function mountCard(api) {
     remote: { $mount: () => Promise.resolve(async () => {}) },
   }
   face.apply(ctx)
-  assert.equal(slots.length, 1, 'the card was not registered into the settings.section slot')
-  return slots[0].component({})
+  return slots
+}
+
+async function mountCard(api) {
+  const slots = await mountSlots(api)
+  const cards = slots.filter(({ options }) => options.name === 'settings.section')
+  assert.equal(cards.length, 1, 'the card was not registered into the settings.section slot')
+  return cards[0].component({})
 }
 
 /** Every mounted root, so the run can unmount them and let the process exit. */
@@ -175,6 +181,9 @@ async function render(node) {
     text: () => container.textContent ?? '',
     html: () => container.innerHTML,
     buttons: () => [...container.querySelectorAll('button')],
+    async update(element) {
+      await act(async () => { reactRoot.render(element) })
+    },
     async click(button) {
       await act(async () => {
         button.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }))
@@ -209,6 +218,115 @@ function apiReturning(value) {
     signOut: async () => ({ ok: true, value: status() }),
   }
 }
+
+async function quotaSlot(quota) {
+  const slots = await mountSlots({ quota })
+  const entry = slots.find(({ options }) => options.name === 'conversation.input.right')
+  assert.equal(entry.options.id, 'codex-quota')
+  const Portal = ({ children }) => children
+  return (provider) => entry.component({
+    sessionId: 'one', useDocumentPortal: () => Portal,
+    useProjection(key, select) {
+      assert.equal(key, 'modelSelection')
+      return select({ next: provider ? { provider } : null, lastUsed: { provider: 'openai-codex' } })
+    },
+  })
+}
+
+test('quota follows the next provider, shows both windows and refreshes on demand', async () => {
+  let count = 0
+  const slot = await quotaSlot(async () => ({ ok: true, value: {
+    state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'primary', remaining: 88, durationSeconds: 18000, resetsAt: null },
+      { kind: 'secondary', remaining: ++count === 1 ? 15 : 0, durationSeconds: 604800, resetsAt: Date.now() + 120000 },
+    ],
+  } }))
+  const view = await render(slot('openai'))
+  await view.update(slot(null))
+  assert.equal(view.text(), '')
+  assert.equal(count, 0)
+  await view.update(slot('openai-codex'))
+  assert.equal(view.text(), '15%')
+  assert.match(view.buttons()[0].title, /lowest7day 15%/)
+  await view.click(view.buttons()[0])
+  assert.match(view.text(), /5hourremaining 88%noReset/)
+  assert.match(view.text(), /7dayremaining 15%resetsIn/)
+  await view.click(view.buttons()[1])
+  assert.equal(count, 2)
+  assert.equal(view.buttons()[0].textContent, '0%')
+  await view.update(slot('openai-codex-other'))
+  assert.equal(view.html(), '')
+})
+
+test('countdown ticks locally, refreshes once at reset and stops on route change', async (t) => {
+  const now = Date.now()
+  let count = 0
+  const slot = await quotaSlot(async () => {
+    count++
+    return { ok: true, value: { state: 'ready', checkedAt: now, windows: [
+      { kind: 'primary', durationSeconds: 18000, remaining: 50, resetsAt: now + 2000 },
+    ] } }
+  })
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now })
+  const view = await render(slot('openai-codex'))
+  await view.click(view.buttons()[0])
+  assert.match(view.text(), /00:00:02/)
+  await act(async () => { t.mock.timers.tick(1000) })
+  assert.match(view.text(), /00:00:01/)
+  assert.equal(count, 1)
+  await act(async () => { t.mock.timers.tick(1600) })
+  assert.equal(count, 2)
+  await act(async () => { t.mock.timers.tick(10000) })
+  assert.equal(count, 2)
+  await act(async () => { t.mock.timers.tick(290000) })
+  assert.equal(count, 3)
+  await view.update(slot('deepseek'))
+  await act(async () => { t.mock.timers.tick(600000) })
+  assert.equal(count, 3)
+})
+
+test('signing out from settings clears visible quota immediately', async (t) => {
+  t.mock.method(window, 'confirm', () => true)
+  let signedIn = true
+  const slots = await mountSlots({
+    ...apiReturning(status({ signedIn })),
+    async signOut() {
+      signedIn = false
+      return { ok: true, value: status() }
+    },
+    async quota() {
+      return { ok: true, value: signedIn ? {
+        state: 'ready', checkedAt: Date.now(), windows: [{ kind: 'primary', remaining: 42, durationSeconds: null, resetsAt: null }],
+      } : { state: 'signedOut' } }
+    },
+  })
+  const toolbar = await render(slots.find((s) => s.options.id === 'codex-quota').component({
+    sessionId: 'one', useDocumentPortal: () => Fragment, useProjection: () => true,
+  }))
+  const card = await render(slots.find((s) => s.options.name === 'settings.section').component({}))
+  assert.equal(toolbar.text(), '42%')
+  await card.click(card.buttons().find((button) => button.textContent.includes('signOut')))
+  assert.equal(toolbar.text(), '—')
+  assert.match(toolbar.buttons()[0].title, /quotaSignedOut/)
+  await toolbar.update(null)
+})
+
+test('quota failures can be retried and late results cannot reappear on another provider', async () => {
+  const pending = Promise.withResolvers()
+  let count = 0
+  const slot = await quotaSlot(async () => ++count === 1 ? { ok: false, error: { message: 'private' } } : pending.promise)
+  const view = await render(slot('openai-codex'))
+  await view.click(view.buttons()[0])
+  assert.match(view.text(), /quotaUnavailable/)
+  assert.doesNotMatch(view.text(), /private/)
+  await view.click(view.buttons()[1])
+  assert.equal(view.buttons()[1].getAttribute('aria-disabled'), 'true')
+  await view.click(view.buttons()[1])
+  assert.equal(count, 2)
+  await view.update(slot('openai'))
+  await act(async () => { pending.resolve({ ok: true, value: { state: 'expired' } }) })
+  assert.equal(view.html(), '')
+})
 
 test('the card renders a sign-in button when signed out', async () => {
   const view = await render(await mountCard(apiReturning(status())))

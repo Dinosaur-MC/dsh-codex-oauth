@@ -1,7 +1,7 @@
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { Context } from '@deepseek-ai/cordis';
-import type { AttemptView, CodexStatus } from './wire.ts';
-export type { AttemptPhase, AttemptView, CodexStatus, NoticeView, PromptOptionView, PromptView, } from './wire.ts';
+import type { AttemptView, CodexQuota, CodexStatus } from './wire.ts';
+export type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, NoticeView, PromptOptionView, PromptView, QuotaWindow, } from './wire.ts';
 /**
  * The `codexAuth` Remote service.
  *
@@ -30,6 +30,7 @@ export declare class CodexAuthService extends TypertRemoteService {
     private readonly seams;
     /** The memoized route read. Container semantics, for the reason above. */
     private readonly route;
+    private readonly usage;
     /** The one live attempt, if any. Container semantics, for the reason above. */
     private readonly state;
     /**
@@ -71,6 +72,7 @@ export declare class CodexAuthService extends TypertRemoteService {
      * anywhere, here or in the browser — so deleting it is the entire sign-out.
      */
     signOut(): Promise<CodexStatus>;
+    quota(): Promise<CodexQuota>;
     /** The wire view of the current attempt, defaulting to idle. */
     private attemptView;
 }

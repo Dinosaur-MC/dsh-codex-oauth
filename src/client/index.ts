@@ -46,7 +46,8 @@
  */
 import { createElement } from 'react'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
-import { CONTRIBUTION, NAMESPACE, type CodexApi } from './api.ts'
+import { CONTRIBUTION, NAMESPACE, unwrap, type CodexApi } from './api.ts'
+import { CodexQuotaButton, type ComposerProps } from './CodexQuotaButton.tsx'
 import { CodexSignIn, REQUIRED_PRIMITIVES } from './CodexSignIn.tsx'
 import { CardErrorBoundary } from './ErrorBoundary.tsx'
 import { NS, bindMessages, en, zh } from './locales.ts'
@@ -64,6 +65,7 @@ export const inject = ['slots', 'locale', 'remote']
 
 /** The slot: one page in the settings sidebar. */
 const SLOT = 'settings.section'
+const TOOLBAR = 'conversation.input.right'
 
 /** This section's id, and the order it takes among the built-in sections. */
 const SECTION_ID = 'codex-oauth'
@@ -92,6 +94,9 @@ export function apply(ctx: ClientContext): void {
   // components, so a mistyped message key is a build error.
   const lookup = ctx.locale.bind(NS)
   const t = bindMessages(lookup)
+  const getApi = () => ctx.get(`remote.${NAMESPACE}`) as CodexApi | undefined
+  const changes = new Set<() => void>()
+  const onAuthChange = () => changes.forEach((notify) => notify())
 
   ctx.effect(() => {
     let dispose: (() => Promise<void>) | undefined
@@ -125,8 +130,17 @@ export function apply(ctx: ClientContext): void {
       { labels: { title: t('failed'), retry: t('retry') } },
       // Passed as a getter, not a value: the namespace may arrive after the
       // card mounts, and the card has to be able to notice that.
-      createElement(CodexSignIn, { getApi: () => ctx.get(`remote.${NAMESPACE}`) as CodexApi | undefined, t }),
+      createElement(CodexSignIn, { getApi, t, onAuthChange }),
     ))
+  })
+
+  // The optional toolbar, unlike sign-in, can wait for the Remote service.
+  // Never replace the native model picker or inspect its rendered label.
+  ctx.inject([`remote.${NAMESPACE}`], (scoped) => {
+    const read = async () => unwrap(await (scoped.get(`remote.${NAMESPACE}`) as CodexApi).quota())
+    scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
+      name: TOOLBAR, id: 'codex-quota', order: 90, locale: NS, label: () => t('quota'),
+    }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, read, changes, t })))
   })
 }
 

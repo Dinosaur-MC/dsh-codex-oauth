@@ -26,7 +26,7 @@ the work:
 
 ```text
 Install and set up the DeepSeek Harness plugin at
-https://github.com/callqh/dsh-codex-oauth for the profile I am running,
+https://github.com/zc1378273677-create/dsh-codex-oauth for the profile I am running,
 then verify it. Read INSTALL.md in that repository first.
 
 Ground rules:
@@ -141,7 +141,7 @@ specifiers:
 
 ```sh
 # from GitHub
-dsh plugin --profile web add github:callqh/dsh-codex-oauth
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
 
 # from npm
 dsh plugin --profile web add dsh-codex-oauth
@@ -167,7 +167,7 @@ Add `"dsh-codex-oauth"` to `dsh.profile.bundles`, and the dependency:
     }
   },
   "dependencies": {
-    "dsh-codex-oauth": "github:callqh/dsh-codex-oauth"
+    "dsh-codex-oauth": "github:zc1378273677-create/dsh-codex-oauth"
   }
 }
 ```

@@ -137,13 +137,13 @@ test('the bundle registers under its own id and exports a plugin face', async ()
   assert.deepEqual(face.inject, ['slots', 'locale', 'remote'])
 })
 
-test('the mounted contribution declares the five host methods', async () => {
+test('the mounted contribution declares the host methods', async () => {
   const { face } = await loadFace()
   const { ctx, record } = makeContext()
   face.apply(ctx)
   assert.equal(record.mounted.package, 'dsh-codex-oauth')
   assert.deepEqual(record.mounted.descriptors.map((descriptor) => descriptor.method), [
-    'status', 'signIn', 'answer', 'cancel', 'signOut',
+    'status', 'signIn', 'answer', 'cancel', 'signOut', 'quota',
   ])
   // `answer` is the one method with an argument, and its wire field has to be
   // the host method's own parameter name.

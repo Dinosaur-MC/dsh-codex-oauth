@@ -12,15 +12,10 @@
  *   answer()  → the return value of the one prompt the flow is waiting on
  *   cancel()  → ctx.authorization.cancel(key)
  *   signOut() → ctx.credentials.deleteRecord(key)
+ *   quota()   → read-only usage request with the existing OAuth grant
  *
- * Two deliberate non-goals, both of which this class would otherwise be
- * tempted into:
- *
- * - It never reads, copies or rewrites a token. `status()` reads the record to
- *   report an account and an expiry, and sends neither.
- * - It never refreshes, and never decides that a token is stale. pi-ai
- *   refreshes inside the credential store's `modify()`, which is also what
- *   makes two Harness processes sharing one refresh token safe.
+ * Token writes and refresh remain exclusively with pi-ai. A quota lookup
+ * cannot start a login, refresh a grant or change the inference route.
  *
  * @module dsh-codex-oauth/service
  */
@@ -29,7 +24,8 @@ import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Context } from '@deepseek-ai/cordis'
 import { FLOW_KEY, LOGIN_METHOD, grantFacts, maskAccountId } from './flow.ts'
-import type { AttemptPhase, AttemptView, CodexStatus, NoticeView, PromptView } from './wire.ts'
+import type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, NoticeView, PromptView } from './wire.ts'
+import { QuotaReader } from './quota.ts'
 import { RouteProbe, type SettingsLike } from './route.ts'
 
 /** The Cordis service key, which is also the Remote wire namespace. */
@@ -38,10 +34,12 @@ const SERVICE_KEY = 'codexAuth'
 export type {
   AttemptPhase,
   AttemptView,
+  CodexQuota,
   CodexStatus,
   NoticeView,
   PromptOptionView,
   PromptView,
+  QuotaWindow,
 } from './wire.ts'
 
 /**
@@ -112,6 +110,7 @@ export class CodexAuthService extends TypertRemoteService {
 
   /** The memoized route read. Container semantics, for the reason above. */
   private readonly route: RouteProbe
+  private readonly usage = new QuotaReader()
 
   /** The one live attempt, if any. Container semantics, for the reason above. */
   private readonly state: { attempt: Attempt | null } = { attempt: null }
@@ -139,6 +138,7 @@ export class CodexAuthService extends TypertRemoteService {
     // shows it: the pending question is withdrawn and the attempt cancelled
     // upstream, rather than left to time out against the device-code deadline.
     ctx.effect(() => () => {
+      this.usage.invalidate()
       this.state.attempt?.prompt?.decline()
       this.state.attempt = null
       this.seams.authorization?.cancel(FLOW_KEY)
@@ -249,6 +249,7 @@ export class CodexAuthService extends TypertRemoteService {
       (outcome) => {
         attempt.prompt?.decline()
         attempt.phase = outcome.status === 'authorized' ? 'authorized' : 'cancelled'
+        if (outcome.status === 'authorized') this.usage.invalidate()
         // A route the user has just added or removed is exactly the kind of
         // change that follows a sign-in, so the memo is dropped with it.
         this.route.invalidate()
@@ -305,8 +306,14 @@ export class CodexAuthService extends TypertRemoteService {
     this.state.attempt = null
     this.seams.authorization?.cancel(FLOW_KEY)
     await credentials.deleteRecord(FLOW_KEY)
+    this.usage.invalidate()
     this.route.invalidate()
     return this.status()
+  }
+
+  @Remote
+  async quota(): Promise<CodexQuota> {
+    return this.usage.read(this.seams.credentials)
   }
 
   /** The wire view of the current attempt, defaulting to idle. */

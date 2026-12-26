@@ -139,7 +139,7 @@ test('the service exports exactly the Remote methods the client declares', async
   const { ctx, instance } = await harness()
   assert.deepEqual(
     remoteMethods(instance).map((marker) => marker.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota'],
   )
   assert.equal(instance.typertRemote.serviceKey, 'codexAuth')
   assert.equal(instance.typertRemote.namespace, 'codexAuth')
@@ -147,7 +147,7 @@ test('the service exports exactly the Remote methods the client declares', async
 })
 
 test('every Remote method survives the proxy Cordis hands a caller', async () => {
-  // The five methods are what the Gateway reflects over, and it calls them on
+  // The methods are what the Gateway reflects over, and it calls them on
   // the traceable proxy. This is the regression guard for the private-field
   // and field-assignment hazards documented on the class.
   const { ctx, service } = await harness()
@@ -156,7 +156,28 @@ test('every Remote method survives the proxy Cordis hands a caller', async () =>
   assert.equal((await service.signIn()).phase, 'running')
   assert.equal((await service.cancel()).phase, 'cancelled')
   assert.equal((await service.signOut()).signedIn, false)
+  assert.deepEqual(await service.quota(), { state: 'signedOut' })
   await ctx.fiber.dispose()
+})
+
+test('concurrent quota reads share a request and sign-out aborts it', async (t) => {
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
+  const started = Promise.withResolvers()
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    started.resolve(signal)
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  })
+  const one = service.quota()
+  const two = service.quota()
+  const signal = await started.promise
+  await service.signOut()
+  assert.equal(signal.aborted, true)
+  assert.deepEqual(await one, { state: 'unavailable' })
+  assert.deepEqual(await two, { state: 'unavailable' })
+  assert.deepEqual(await service.quota(), { state: 'signedOut' })
+  assert.equal(fetch.mock.callCount(), 1)
 })
 
 test('status reports the seams as ready once they arrive', async () => {

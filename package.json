@@ -1,11 +1,12 @@
 {
   "name": "dsh-codex-oauth",
-  "version": "0.1.1",
+  "version": "0.1.2-quota.1",
+  "private": true,
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",
   "license": "MIT",
-  "description": "Sign in to OpenAI Codex from DeepSeek Harness with a ChatGPT Plus/Pro subscription, by driving the authorization flow llm-pi-ai already registers.",
+  "description": "Unofficial fork of callqh/dsh-codex-oauth: Codex subscription sign-in, remaining quota and reset countdowns in DeepSeek Harness.",
   "keywords": [
     "deepseek",
     "harness",
@@ -83,10 +84,8 @@
   "author": "Liuqh233 <callqh@users.noreply.github.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/callqh/dsh-codex-oauth.git"
+    "url": "git+https://github.com/zc1378273677-create/dsh-codex-oauth.git"
   },
-  "homepage": "https://github.com/callqh/dsh-codex-oauth#readme",
-  "bugs": {
-    "url": "https://github.com/callqh/dsh-codex-oauth/issues"
-  }
+  "homepage": "https://github.com/zc1378273677-create/dsh-codex-oauth#readme",
+  "contributors": ["zc1378273677-create (https://github.com/zc1378273677-create)"]
 }

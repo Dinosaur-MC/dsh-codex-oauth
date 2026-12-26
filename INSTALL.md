@@ -24,7 +24,7 @@
 
 ```text
 请为我现在使用的 profile 安装并配置这个 DeepSeek Harness 插件：
-https://github.com/callqh/dsh-codex-oauth
+https://github.com/zc1378273677-create/dsh-codex-oauth
 装完做验证。先读那个仓库里的 INSTALL.md。
 
 硬性要求：
@@ -133,7 +133,7 @@ error: profile "desktop" is managed exclusively by the Electron application
 
 ```sh
 # 从 GitHub 安装
-dsh plugin --profile web add github:callqh/dsh-codex-oauth
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
 
 # 从 npm 安装
 dsh plugin --profile web add dsh-codex-oauth
@@ -158,7 +158,7 @@ cp package.json package.json.bak-$(date +%s)
     }
   },
   "dependencies": {
-    "dsh-codex-oauth": "github:callqh/dsh-codex-oauth"
+    "dsh-codex-oauth": "github:zc1378273677-create/dsh-codex-oauth"
   }
 }
 ```
