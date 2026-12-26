@@ -82,6 +82,8 @@ dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
 
 ### 查看剩余额度
 
+![实机截图：输入框底部，模型名称左侧的圆环显示剩余 36%](assets/codex-quota.webp)
+
 选择 `openai-codex` 后，模型选择器旁的圆环显示各窗口中**最低的剩余百分比**，不是当前对话的上下文占用。点击圆环即可查看各窗口（例如 5 小时、7 天）的剩余比例、重置倒计时和更新时间，也可以手动刷新。
 
 控件每 5 分钟及窗口重置时重新查询。倒计时在本地运行，不会每秒请求接口。切换到其他供应商即隐藏并停止定时查询；新会话尚未提供供应商信息时不显示。需要宿主提供 `conversation.input.right`、`modelSelection.next` 和 `useDocumentPortal`。

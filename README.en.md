@@ -86,6 +86,8 @@ and it flips there without a page refresh. Sign out deletes the credential.
 
 ### Remaining quota
 
+![Desktop screenshot: the ring to the left of the model name shows 36% remaining](assets/codex-quota.webp)
+
 Select `openai-codex` to see the **lowest remaining percentage** across the reported windows beside the model picker. This is not conversation context usage. Click the ring to see each window (for example, 5 hours and 7 days), its reset countdown, the last update time and a refresh button.
 
 The control queries every five minutes and at reset; countdown ticks are local. Switching providers hides it and stops scheduled requests. It stays hidden until the session reports a provider. The host must supply `conversation.input.right`, `modelSelection.next` and `useDocumentPortal`.
