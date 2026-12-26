@@ -106,8 +106,8 @@ export function grantFacts(record: CredentialRecord | undefined): GrantFacts {
  * @returns the masked id, or null when there is nothing to name.
  */
 export function maskAccountId(accountId: string | null): string | null {
-  if (accountId === null || accountId.length === 0) return null
-  return accountId.length > 16 ? `${accountId.slice(0, 8)}…${accountId.slice(-4)}` : accountId
+  if (accountId === null || accountId.length <= 16) return null
+  return `${accountId.slice(0, 8)}…${accountId.slice(-4)}`
 }
 
 /** Read one string member, treating the empty string as absent. */

@@ -38,12 +38,12 @@ routeConfigured, flowAvailable, flowLabel,
 attempt: { phase, notice: { message, url, code }, prompt, error }
 ```
 
-`accountId` is truncated **on the host** (`acct-012…cdef`), so the full value has
-no path to the wire. `planType` is a tier name. No token, no refresh token, no
-signing material, and no unredacted record is ever returned.
+`accountId` is truncated **on the host** (`acct-012…cdef`); values of 16 characters
+or fewer are omitted (`null`). `planType` is a tier name. The plugin does not
+return the stored grant or its access and refresh tokens.
 
-The `notice.code` field is the device-code the human has to type — it is shown on
-screen by design, not a secret.
+Treat the device code, authorization link and callback URL as sensitive. Do not
+share them in screenshots or paste them into issues, chats or logs.
 
 `quota()` returns only a state, the check time, and the kind, remaining
 percentage, duration and reset time of each available standard window.
@@ -62,10 +62,10 @@ wrapped so a token that is not a JWT yields `null` rather than an exception.
 
 ## Failure modes that are deliberately contained
 
-- **A missing seam does not fail the boot.** `authorization` and `credentials`
-  arrive through nested injects rather than a `static inject`. On a profile
-  bundle an entry that never activates fails the whole application start, so the
-  plugin always activates and reports what it cannot do (`status().ready`).
+- **An unavailable service is distinct from a missing module.** `authorization`
+  and `credentials` arrive through nested injects. If a service is unavailable,
+  `status().ready` is false. If a host module cannot be imported, the plugin
+  cannot activate at all.
 - **A settings service that throws is not a fault the user sees.** The route
   probe folds every failure into `null`, which the card renders as silence.
 - **A crash while rendering stays in one row.** The card is wrapped in an error

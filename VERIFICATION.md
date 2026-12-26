@@ -1,5 +1,24 @@
 # VERIFICATION
 
+## Linked checkout cold start - 0.1.2-quota.2
+
+DSH **0.3.0-rc.4** resolves an external link's host imports through its declared peers.
+Without them, removing development dependencies caused `ERR_MODULE_NOT_FOUND` on startup.
+The three host imports are now optional peers to avoid installing private service copies.
+This supersedes the no-peer declaration described in the historical checks below.
+
+- `tests/packaging.test.mjs` installs the actual tarball offline (`hoisted` and `isolated`,
+  with auto-installation of peers on and off) and tests two local links with and without
+  development dependencies. Each case starts `tests/boot-profile.mjs` in a fresh process.
+- The real DSH resolver imports the declared entry. Checks cover all three host modules,
+  the Typert class identity, Remote method registration, `status()` and signed-out `quota()`.
+  Authorization, settings and the credential store are simulated; no personal profile is used.
+- Run `node --test tests/packaging.test.mjs` with npm and pnpm on PATH, `DSH_INSTALL_DIR`
+  pointing to the host CLI package and `DSH_NODE_EXECUTABLE` to its runtime. Without
+  `DSH_INSTALL_DIR` the six integration checks skip.
+- `npm run check` and all 62 tests passed on the Desktop runtime (Node 24.21.0, pnpm 11.7.0).
+  No real OAuth exchange, quota request or model call was made.
+
 ## Issue #3 regression — 2026-11-10
 
 The distribution now has no runtime, optional, or peer dependencies and no

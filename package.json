@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-oauth",
-  "version": "0.1.2-quota.1",
+  "version": "0.1.2-quota.2",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -63,6 +63,16 @@
     "VERIFICATION.md",
     "LICENSE"
   ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-authorization": "^0.2.0-rc.2 || ^0.3.0-rc.4",
+    "@deepseek-ai/dsh-credentials": "^0.2.0-rc.2 || ^0.3.0-rc.4",
+    "@deepseek-ai/dsh-typert-protocol": "^0.2.0-rc.2 || ^0.3.0-rc.4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-authorization": { "optional": true },
+    "@deepseek-ai/dsh-credentials": { "optional": true },
+    "@deepseek-ai/dsh-typert-protocol": { "optional": true }
+  },
   "devDependencies": {
     "@deepseek-ai/dsh-client-ui-primitives": "0.2.0-rc.2",
     "@deepseek-ai/dsh-typert-registry": "0.2.0-rc.2",

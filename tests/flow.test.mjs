@@ -82,7 +82,9 @@ test('a non-numeric expiry reads as unknown rather than as a date', () => {
 
 test('an account id is masked to its ends', () => {
   assert.equal(maskAccountId('acct-0123456789abcdef'), 'acct-012…cdef')
-  assert.equal(maskAccountId('short'), 'short')
+  assert.equal(maskAccountId('12345678901234567'), '12345678…4567')
+  assert.equal(maskAccountId('1234567890123456'), null)
+  assert.equal(maskAccountId('short'), null)
   assert.equal(maskAccountId(''), null)
   assert.equal(maskAccountId(null), null)
 })

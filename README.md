@@ -7,7 +7,7 @@
 **在 DeepSeek Harness 里用 ChatGPT Plus / Pro 订阅登录 OpenAI Codex。**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![DeepSeek Harness](https://img.shields.io/badge/DeepSeek%20Harness-0.2.0--rc.2-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
+[![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.3.0--rc.4-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
 
 [English](README.en.md) | 中文
 
@@ -23,50 +23,17 @@ flow 早就注册好了，但没有任何地方去调它。
 
 插件负责发起登录、转达授权提示，并在卡片里展示脱敏状态；OAuth、凭证存储和刷新仍由 Harness 与 pi-ai 负责。
 
-## 交给 AI 装
+## 桌面端安装测试版
 
-把下面这段丢给 Harness 里的 agent：
+在 **插件 → 添加插件** 中输入以下 GitHub 地址，确认安装来源后启用：
 
 ```text
-请为我现在使用的 profile 安装这个 DeepSeek Harness 插件：
-https://github.com/zc1378273677-create/dsh-codex-oauth
-装完做验证。确切步骤在那个仓库的 INSTALL.md 里。
-
-硬性要求：
-- 只动 ~/.dsh/profiles/ 下我正在用的那一个 profile，改任何文件前先备份。
-- openai-codex 路由必须保持 KEYLESS：providers: { "openai-codex": {} }。
-  绝对不要加 apiKeyEnv —— 那会把 ChatGPT 订阅认证换成 API Key。
-- 如果我的 profile 是 `desktop`，dsh CLI 拒绝管理它，请用应用内的插件管理器。
-- 不要自己重启 Harness，告诉我什么时候重启。
-
-做完汇报：你找到的 profile 与版本、你改了什么、怎么装的、我应该在
-「设置 -> Codex 登录」里看到什么，以及任何失败的原文错误信息。
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 ```
 
-想自己动手、或者要核对它干了什么，完整步骤在 **[INSTALL.md](INSTALL.md)**。
+上游和本分支的包名相同。已安装旧版时，先确认来源，再通过插件管理器移除旧包并安装测试版。**不必退出登录**，退出会删除现有凭证。
 
-## 安装
-
-**1. 加一条 keyless 路由。** 在 `~/.dsh/profiles/<profile>/cordis.patch.yml` 里加：
-
-```yaml
-- id: llm-pi-ai
-  name: "@deepseek-ai/dsh-llm-pi-ai"
-  config:
-    providers:
-      openai-codex: {}
-```
-
-值必须是空的。空值才会保留供应商自己的认证方式，而 `openai-codex` 用的就是 pi-ai 的
-ChatGPT OAuth。这里写上 `apiKeyEnv`，认证就变成 API Key 了，订阅登录随即失效。
-
-**2. 装插件。** 桌面端用应用内的插件管理器——CLI 不管理那个 profile。其它情况：
-
-```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
-```
-
-**3. 重启。** profile 的 bundle 列表是启动时组装的，不重启不会加载。
+在 **设置 → 模型** 确认已添加 `openai-codex`，使用订阅登录时不要填写 API Key。已配置的路由无需重复添加。请完全退出并重开一次 Harness，确认插件仍可用。其他安装方式和排错见 [INSTALL.md](INSTALL.md)。
 
 ## 用法
 
@@ -92,32 +59,23 @@ dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
 
 ## 验证到什么程度
 
-- `npm test` —— 包括安装包回归验证、模拟额度响应和控件交互测试，不访问真实账号。
-- `npm run stage-verify -- --browser` —— 在一个由真实 profile 补丁层搭出来的一次性
-  profile 里跑 26 项检查，其中包括对真实 flow 发起两条登录分支再撤回，以及用真实
-  浏览器把卡片渲染出来。
-- 本机已经完成过一次真实的 ChatGPT 授权，卡片能把那份凭证读回来。
-
-**还没验证的：向 Codex 模型发一条真实请求。** 如果你正好卡在这里，欢迎开 issue。
-细节见 [VERIFICATION.md](VERIFICATION.md)。
+测试版在 DSH `0.3.0-rc.4` 上验证了打包安装、本地链接和冷启动。自动测试使用模拟账号和额度响应，不代表已通过真实登录、额度请求或模型调用。测试范围和上游历史记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 ## 出问题了
 
-卡片不会白屏，每一条提示都对应一个明确的原因：
+反馈时请提供 DSH 版本、插件版本、安装方式和脱敏错误，不要发送授权链接、设备码或凭证。
 
 | 卡片显示 | 含义 |
 |---|---|
 | 「正在连接 Harness…」 | 宿主接口还没发布，约 2 秒后会放弃并报错 |
 | 「连不上 Harness 的登录服务」 | bundle 加载了，但宿主拒绝了它的 Remote contribution |
-| 「Codex 路由尚未在配置里声明」 | 缺第 1 步——卡片会把要加的 YAML 打出来 |
+| 「Codex 路由尚未在配置里声明」 | 在模型设置中添加 `openai-codex`，保留订阅认证 |
 | 「界面组件缺失 …」 | 宿主重命名了某个 UI primitive |
 
 真正的原因在浏览器控制台里，日志以 `[dsh-codex-oauth]` 开头，最后一条会告诉你它走
 到了哪一步。
 
-如果装完 Harness 起不来：从 profile 的 `package.json` 里把 `"dsh-codex-oauth"` 从
-`dsh.profile.bundles` 中删掉，然后重启。旧版本还可能因依赖覆盖内置服务而阻止启动，见下方升级说明。
-[INSTALL.md](INSTALL.md) 里有完整说明。
+重启后若提示 `ERR_MODULE_NOT_FOUND`，先检查插件版本和安装来源，参见 [排错](INSTALL.md#排错)。
 
 ## 开发
 
@@ -127,20 +85,16 @@ npm run check     # 类型检查（宿主 + 客户端）→ 构建 → 预检断
 npm test
 ```
 
-`src/` 是 TypeScript，`lib/` 和 `client/client.js` 是构建产物，两个都提交进仓库了
-——因为 `dsh.profile.bundles` 里的 bundle 一旦导入失败，整个应用都起不来。改完
-`src/` 下任何东西，跑一次 `npm run check`。
+`src/` 是 TypeScript 源码。改动后运行 `npm run check`，将 `lib/` 和 `client/client.js` 的构建结果与源码一并提交，用户安装时无需构建。
 
 ### 宿主依赖与升级
 
-安装包没有运行时依赖或 peer 依赖，也不会在安装时执行构建。`@deepseek-ai/*`
-仅保留为开发依赖；运行时由 DSH 的模块加载器提供当前宿主的服务，避免旧版包覆盖
+安装时不构建，也不安装 DSH 服务包。授权、凭证和 Typert 协议模块声明为可选 peer：
+本地链接安装时，DSH 会从宿主加载它们；pnpm 不会自动安装另一份，避免旧版包覆盖
 内置授权和账号服务（[Issue #3](https://github.com/callqh/dsh-codex-oauth/issues/3)）。
 `hoisted` 和 `isolated` 均可使用，无需更改 profile 的依赖布局。
 
-这消除了安装依赖造成的版本覆盖，但不保证未来宿主 API 变更仍然兼容。
-已安装旧版本时，更新插件后重新安装 profile 依赖，以清理锁文件中不再需要的旧包；
-不要删除其他插件明确依赖的包。Desktop 使用应用内插件管理器更新，然后手动重启。
+未来宿主 API 变更可能影响兼容性。请通过插件管理器升级，不要手动删改其他插件的依赖。
 
 ## 安全
 

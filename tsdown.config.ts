@@ -108,7 +108,8 @@ export default defineConfig({
         '  tag.textContent = css;',
         '  document.head.appendChild(tag);',
         '}',
-        `export default ${JSON.stringify(classMap)};`,
+        // Lightning CSS does not guarantee export iteration order across processes.
+        `export default ${JSON.stringify(classMap, Object.keys(classMap).sort())};`,
       ].join('\n')
     },
   }],

@@ -292,6 +292,17 @@ test('a flow failure becomes a message on the attempt', async () => {
   await ctx.fiber.dispose()
 })
 
+test('status never returns an unmasked short account id', async (t) => {
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  credentials.records.set(KEY, {
+    kind: 'grant', payload: { type: 'oauth', access: 'test-only', accountId: 'short' },
+  })
+  const status = await service.status()
+  assert.equal(status.signedIn, true)
+  assert.equal(status.accountId, null)
+})
+
 test('sign-out deletes the record and re-reads the state', async () => {
   const { ctx, service, credentials } = await harness()
   credentials.records.set(KEY, {

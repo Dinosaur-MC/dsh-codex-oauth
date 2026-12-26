@@ -84,10 +84,15 @@ check('exports["./client"] points at the bundle', pkg.exports?.['./client'] === 
 check('exports["."] default points at lib/index.js', pkg.exports?.['.']?.default === './lib/index.js', pkg.exports?.['.']?.default)
 check('main points at lib/index.js', pkg.main === 'lib/index.js', pkg.main)
 
-// DSH owns these services. Installing even an optional peer can place a second
-// version in the profile and shadow the bundled authorization/account services.
-for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+// For linked checkouts DSH redirects only declared peers to its installation.
+// Mark every peer optional so pnpm never auto-installs a second service copy.
+const hostModules = ['@deepseek-ai/dsh-authorization', '@deepseek-ai/dsh-credentials', '@deepseek-ai/dsh-typert-protocol']
+for (const field of ['dependencies', 'optionalDependencies']) {
   check(`${field} cannot install host packages`, Object.keys(pkg[field] ?? {}).length === 0)
+}
+check('only the host imports are peers', Object.keys(pkg.peerDependencies ?? {}).length === hostModules.length)
+for (const id of hostModules) {
+  check(`${id} is supplied by DSH for linked installs`, Boolean(pkg.peerDependencies?.[id]) && pkg.peerDependenciesMeta?.[id]?.optional === true)
 }
 for (const hook of ['preinstall', 'install', 'postinstall', 'prepare', 'prepack']) {
   check(`installation does not run ${hook}`, pkg.scripts?.[hook] === undefined)
@@ -119,7 +124,7 @@ if (await isFile('lib/index.js')) {
   // This is a development-only import check. The packed-profile regression
   // verifies installation separately; DSH supplies these modules at runtime.
   const require = createRequire(join(root, 'lib/index.js'))
-  for (const id of ['@deepseek-ai/dsh-authorization', '@deepseek-ai/dsh-credentials', '@deepseek-ai/dsh-typert-protocol']) {
+  for (const id of hostModules) {
     let resolved = false
     try {
       resolved = require.resolve(id).length > 0

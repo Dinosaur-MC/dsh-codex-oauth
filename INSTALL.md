@@ -3,8 +3,7 @@
 **dsh-codex-oauth** 的完整安装步骤。[README](README.md) 讲的是这个插件是什么、
 怎么工作；这份文件只讲怎么把它跑起来。
 
-**多数人应该直接从下面这段提示词开始。** 把它交给你的 Harness agent，整件事它都会
-做完。往下是同一套流程的详细步骤，想自己动手、或者要核对 agent 干了什么时看。
+桌面端可直接跳到[安装插件](#3-安装插件)，然后确认 [Codex 路由](#2-声明路由)。
 
 - [交给 AI agent 做](#交给-ai-agent-做)
 - [环境要求](#环境要求)
@@ -20,21 +19,18 @@
 
 ## 交给 AI agent 做
 
-下面这些全是机械操作。把这段贴进你的 Harness agent 让它做：
+也可以让 Harness agent 协助安装：
 
 ```text
 请为我现在使用的 profile 安装并配置这个 DeepSeek Harness 插件：
-https://github.com/zc1378273677-create/dsh-codex-oauth
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 装完做验证。先读那个仓库里的 INSTALL.md。
 
 硬性要求：
-- 只动 ~/.dsh/profiles/ 下我正在用的那一个 profile，不要碰其它 profile。
-- 改那个 profile 的 cordis.patch.yml 或 package.json 之前，先复制一份到
-  同名 .bak-<epoch-ms>，并告诉我你做了备份。
+- 只操作当前 profile。若已有同名包，先告诉我来源和版本，确认后再替换。不要退出登录。
 - openai-codex 路由必须保持 KEYLESS：`providers: { "openai-codex": {} }`。
   绝对不要给它加 apiKeyEnv —— 那会把 ChatGPT 订阅认证换成 API Key，登录就废了。
-- 如果我的 profile 是 `desktop`，dsh CLI 拒绝管理它。请改用应用内的插件管理器，
-  不要手工改文件。
+- 使用应用内的插件管理器，不手动修改 profile。若缺路由，告诉我如何在模型设置中添加。
 - 不要自己重启 Harness。告诉我什么时候重启，然后就停在那里。
 - 不要增删或升级其它任何东西。
 
@@ -43,19 +39,19 @@ https://github.com/zc1378273677-create/dsh-codex-oauth
 2. 路由是否已存在，以及你具体改了什么；
 3. 你用哪种方式安装的插件，附上确切命令或操作；
 4. 我应该在「设置 -> Codex 登录」里看到什么；
-5. 任何失败，原文引用错误信息。
+5. 失败时仅提供脱敏的错误信息。
 ```
 
 ## 环境要求
 
-- **DeepSeek Harness `0.2.0-rc.2`** —— 这个插件就是针对这条版本线构建和验证的。用
-  `dsh --version`，或在 **设置 → 通用** 里看版本号。
+- 本次测试使用 **DeepSeek Harness `0.3.0-rc.4`**。`0.2.0-rc.2` 是开发依赖的版本。
+  用 `dsh --version` 核对运行时版本，不要把桌面外壳版本当作 DSH 版本。
 - 一个 **ChatGPT Plus 或 Pro** 订阅。
 - 对 DSH home 的写权限（默认 `~/.dsh`，或 `$DSH_HOME`）。
 
 ## 宿主依赖
 
-本插件不安装 DSH 服务包，也不执行安装时构建；直接使用已提交的构建产物，运行时复用宿主服务。无需切换 `hoisted` / `isolated`。从旧版更新时，应通过原安装途径更新并重新安装 profile 依赖，清理不再需要的旧版 DSH 传递依赖，再手动重启。保留其他插件明确依赖的包。不要通过放行不兼容版本来绕过检查。
+本插件复用 DSH 的服务，不需要单独安装服务包、运行构建脚本或改变依赖布局。请勿放行不兼容版本。
 
 ## 1. 确认你在哪个 profile
 
@@ -63,21 +59,14 @@ https://github.com/zc1378273677-create/dsh-codex-oauth
 
 | 你的运行方式 | profile | 安装途径 |
 |---|---|---|
-| 桌面端应用（Electron） | `desktop` | 应用内的插件管理器 |
-| 终端里的 `dsh web` | `web`（或你 `--profile` 指定的） | 命令行 |
-| `dsh headless …` | 同上 | 命令行 |
-
-不确定的话：桌面端应用永远用 `desktop`；终端里就是 `--profile` 后面的名字，不带
-任何参数时 `dsh` 启动的是 `web`。
-
-```sh
-ls ~/.dsh/profiles/
-```
+| 桌面端应用 | `desktop` | 应用内的插件管理器 |
+| 终端里的 `dsh --profile web` | `web`（或你 `--profile` 指定的） | 命令行或插件管理器 |
 
 ## 2. 声明路由
 
-把下面这段加进你 profile 的 `cordis.patch.yml`
-（`~/.dsh/profiles/<profile>/cordis.patch.yml`）：
+在 **设置 → 模型** 中查找 `openai-codex`。如果已有可用的订阅路由，保留原配置；否则添加该供应商，API Key 留空。不要覆盖其他供应商。如果当前界面要求必须填入密钥，先停止并核对是否选中了 `openai-codex`。
+
+以下是目标配置的含义，供核对，**不要用它替换已有配置**：
 
 ```yaml
 - id: llm-pi-ai
@@ -85,17 +74,6 @@ ls ~/.dsh/profiles/
   config:
     providers:
       openai-codex: {}
-```
-
-那个文件是一个 YAML 列表，把这段追加到末尾，缩进和已有的条目对齐。如果已经存在
-`- id: llm-pi-ai` 这一项，就把 `openai-codex: {}` 加进它已有的 `providers:` 下面，
-不要新建第二项。
-
-**先备份** —— patch 文件格式错了会让 profile 起不来：
-
-```sh
-cp ~/.dsh/profiles/<profile>/cordis.patch.yml \
-   ~/.dsh/profiles/<profile>/cordis.patch.yml.bak-$(date +%s)
 ```
 
 ### 为什么必须是空值
@@ -106,71 +84,33 @@ pi-ai 的 ChatGPT OAuth——正是登录写进去的那份授权。
 如果改成写 `apiKeyEnv`，认证就换成了 API Key。登录照样"看起来成功"，但模型会一直
 认证失败。
 
-**没有这一项**，模型页里根本不会有 `openai-codex` 这一行，`llm-pi-ai` 也不会为这条
-路由注册适配器——那样就算登录成功，也只是存了一份没人用的凭证。卡片发现路由缺失时
-会明确写出这一点。
+没有路由时，即使登录成功，模型也可能不可用。卡片发现路由缺失时会提示你去模型设置。
 
 ## 3. 安装插件
 
-两个构建产物（`lib/` 和 `client/client.js`）都已提交进仓库，所以**不需要构建，
-安装时也没有任何东西需要批准**。
+上游和本分支的包名相同，不能仅凭包名判断来源。若已安装旧版，请先确认来源和版本，再通过插件管理器移除旧包并安装本版。升级时不要点「退出登录」。
 
 ### 桌面端 → 应用内插件管理器
 
-桌面端应用独占 `desktop` profile，它的 CLI 拒绝管理：
+打开侧边栏 **插件 → 添加插件**，输入：
 
-```
-$ dsh plugin --profile desktop add dsh-codex-oauth
-error: profile "desktop" is managed exclusively by the Electron application
+```text
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 ```
 
-打开 **设置 → 内置插件**（或侧边栏的「插件」），从仓库地址或本地目录安装。然后
-直接跳到[第 4 步](#4-重启)。
+确认来源、安装并启用。核对版本为 `0.1.2-quota.2`。不要在桌面端手改 profile 或用同名 npm 包代替。
 
 ### 由 CLI 管理的 profile → `dsh plugin add`
 
-`dsh plugin` 就是在 profile 里跑 `pnpm`，所以写法完全一样：
+以下命令仅用于由 CLI 管理的 `web` profile：
 
 ```sh
-# 从 GitHub 安装
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth
-
-# 从 npm 安装
-dsh plugin --profile web add dsh-codex-oauth
-```
-
-### 手工安装
-
-如果以上两条路都走不通——profile 本质上就是一个带 `package.json` 的目录：
-
-```sh
-cd ~/.dsh/profiles/<profile>
-cp package.json package.json.bak-$(date +%s)
-```
-
-把 `"dsh-codex-oauth"` 加进 `dsh.profile.bundles`，并加上依赖：
-
-```jsonc
-{
-  "dsh": {
-    "profile": {
-      "bundles": ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "dsh-codex-oauth"]
-    }
-  },
-  "dependencies": {
-    "dsh-codex-oauth": "github:zc1378273677-create/dsh-codex-oauth"
-  }
-}
-```
-
-```sh
-pnpm install
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 ```
 
 ## 4. 重启
 
-profile 的 bundle 列表是**进程启动时**组装的，不重启就不会加载。退出再打开——桌面端
-指的是退出整个应用，不是刷新窗口。
+支持热加载的版本可能立即生效。为验证本次修复，请保存工作后完全退出应用并重新打开，而不是只刷新窗口。
 
 ## 5. 检查卡片
 
@@ -178,8 +118,7 @@ profile 的 bundle 列表是**进程启动时**组装的，不重启就不会加
 
 ![Codex 登录，未登录状态](assets/screenshot-settings.png)
 
-如果显示的是「Codex 路由尚未在配置里声明」，说明第 2 步没生效——卡片会把要加的
-那段 YAML 原样打出来。其他红字也会明确指出缺什么。见[排错](#排错)。
+如果显示「Codex 路由尚未在配置里声明」，请核对第 2 步。若已登录，直接跳到第 7 步。
 
 ## 6. 登录
 
@@ -201,36 +140,33 @@ profile 的 bundle 列表是**进程启动时**组装的，不重启就不会加
 
 ### 登录成功的样子
 
-- **账号** —— 脱敏显示，例如 `a1b2c3d4…9f0e`。完整值不会离开主机。
+- **账号**：仅显示部分字符，例如 `a1b2c3d4…9f0e`。过短或缺失时显示「未知」。
 - **套餐** —— 你的订阅等级。
 - **有效期** —— access token 的过期时间。
 
-点「退出登录」会删除凭证记录，不留任何其它痕迹。
+点「退出登录」会删除 Harness 保存的 Codex 凭证。
 
 ## 7. 使用 Codex 模型
 
-在模型选择器里挑一个 provider 为 `openai-codex` 的模型，直接发消息即可。路由配好了、
-凭证存下了，就能用——每个会话不需要额外设置。
+选择供应商为 `openai-codex` 的模型，检查输入框旁的额度圆环。点击查看各时间窗口和重置倒计时，手动刷新一次。切换到其他供应商时圆环应隐藏。`—` 表示暂时无法读取，不代表额度为零。
 
 ## 卸载
 
-1. 先在卡片上点 **退出登录**，删掉凭证；
-2. 从 profile 的 `dsh.profile.bundles` 和 `dependencies` 里移除 `dsh-codex-oauth`
-   （或用插件管理器卸载），然后 `pnpm install`；
-3. 重启。
-
-除此之外不写任何东西：profile 之外没有配置，工作区里没有文件。
+仅卸载或换版本：用插件管理器移除 `dsh-codex-oauth`。只有在确定要删除宿主保存的 Codex 凭证时，才在卸载前点击 **退出登录**。
 
 ## 排错
 
-卡片永远不会是空白，也永远不会静默失败。
+如果重启后提示 `ERR_MODULE_NOT_FOUND: Cannot find package '@deepseek-ai/dsh-authorization'`，
+插件在读取账号前就已停止。请检查插件管理器里的安装来源和版本，更新到 `0.1.2-quota.2`
+或更新版本，再重新启用。本地目录安装需要保留所链接的项目目录和构建产物；不需要
+在 profile 中单独安装 DSH 的服务包，也不需要退出账号。
 
 | 你看到的 | 含义 | 怎么办 |
 |---|---|---|
 | 「正在连接 Harness…」 | 宿主接口还没发布 | 等一下；约 2 秒后会放弃并报错 |
 | 「连不上 Harness 的登录服务」 | 客户端 bundle 已加载，但宿主拒绝了它的 Remote contribution | 打开浏览器控制台，看 `[dsh-codex-oauth]` 开头的行 |
 | 「界面组件缺失 …」 | 宿主重命名了某个 UI primitive | 带上你的 Harness 版本反馈 |
-| 「Codex 路由尚未在配置里声明」 | 缺第 2 步 | 把卡片上给的 YAML 加上，重启 |
+| 「Codex 路由尚未在配置里声明」 | 缺第 2 步 | 在模型设置中添加该供应商，不填 API Key |
 
 客户端做的每一步都会以 `[dsh-codex-oauth]` 为前缀打到浏览器控制台，最后一条会告诉
 你它走到了哪一步：
@@ -242,11 +178,4 @@ profile 的 bundle 列表是**进程启动时**组装的，不重启就不会加
 [dsh-codex-oauth] card mounted in its settings section
 ```
 
-### 安装后应用起不来
-
-`dsh.profile.bundles` 里的 bundle 导入失败会让整个启动失败。失败弹窗会提供「禁用
-第三方插件并恢复 profile patch」，那个办法是有效的。想手工修：从 profile 的
-`package.json` 的 `dsh.profile.bundles` 里去掉 `"dsh-codex-oauth"`（`dependencies`
-那条留着无妨），然后重启。
-
-第 1、2 步让你留的 `*.bak-<时间戳>` 备份就是为这种情况准备的。
+反馈时请注明 DSH 版本、插件版本、安装方式、重启前后的差异和脱敏错误。请勿分享账号详情、授权链接、回调地址、设备码或完整日志。
