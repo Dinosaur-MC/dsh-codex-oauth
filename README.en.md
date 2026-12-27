@@ -1,23 +1,21 @@
-# dsh-codex-oauth · Quota display (unofficial fork)
+> **Thank you to the original author, [Liuqh233 (@callqh)](https://github.com/callqh),** for open-sourcing [dsh-codex-oauth](https://github.com/callqh/dsh-codex-oauth) and bringing Codex sign-in to DeepSeek Harness. This fork builds on that work with quota monitoring and a connection test.
 
-Based on [callqh/dsh-codex-oauth v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18) by Liuqh233, under the original [MIT license](LICENSE). Maintained independently by [zc1378273677-create](https://github.com/zc1378273677-create). Not endorsed by upstream, OpenAI or DeepSeek.
+# dsh-codex-oauth · Codex sign-in and quota monitoring for DeepSeek Harness
 
-**Fork changes:** quota in settings and beside the model picker, a connection test, reset countdowns, manual refresh and stale quota cleanup on sign-out. OAuth and KEYLESS routing are unchanged. See [Security](SECURITY.md) for the host request. The signed-out screenshot and earlier integration results are from upstream.
+Sign in to OpenAI Codex with your ChatGPT Plus or Pro subscription, without an API key. This unofficial fork keeps the original OAuth flow and adds:
 
-**Sign in to OpenAI Codex from DeepSeek Harness with your ChatGPT Plus/Pro subscription.**
+- **5-hour and 7-day quota:** The ring beside the model picker prioritizes the 5-hour window. Click it to see remaining percentages and reset countdowns for each window.
+- **Connection test:** Check the quota endpoint in **Settings → Codex sign-in** without sending a model request.
+- **Shared updates:** Settings and the composer refresh together and clear their quota data on sign-out.
+
+Based on [upstream v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18), this fork is maintained independently by [zc1378273677-create](https://github.com/zc1378273677-create) under the original [MIT license](LICENSE). It is not endorsed by upstream, OpenAI or DeepSeek. The signed-out screenshot and earlier integration results come from upstream. See [Security](SECURITY.md) for details on quota requests.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.3.0--rc.4-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
 
 English | [中文](README.md)
 
-Harness already ships the Codex OAuth flow, the token refresh, the credential
-store and the transport to `chatgpt.com/backend-api`. What it does not ship is
-anything that starts the sign-in — the `openai-codex` flow is registered, and
-nothing calls it.
-
-This plugin starts sign-in and displays subscription quota in the composer.
-It implements no OAuth, stores no token, and never refreshes a grant.
+Harness and pi-ai handle OAuth, credential storage and token refresh. The plugin starts sign-in and displays quota without storing a second copy of your token.
 
 ## Install the Desktop test build
 

@@ -1,21 +1,19 @@
-# dsh-codex-oauth · 额度显示版（非官方 Fork）
+> **感谢原作者 [Liuqh233（@callqh）](https://github.com/callqh)** 开源 [dsh-codex-oauth](https://github.com/callqh/dsh-codex-oauth)，为 DeepSeek Harness 提供了 Codex 登录入口。本 Fork 的额度显示和连接测试都建立在这份工作之上。
 
-基于 [callqh/dsh-codex-oauth v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18)，原作者 Liuqh233，保留 [MIT 许可](LICENSE)。本分支由 [zc1378273677-create](https://github.com/zc1378273677-create) 维护，不代表上游、OpenAI 或 DeepSeek。
+# dsh-codex-oauth · DeepSeek Harness 的 Codex 登录与额度监控插件
 
-**本 Fork 的改动**：在登录页和模型选择器旁显示订阅额度，提供连接测试、重置倒计时和手动刷新，退出登录时清除旧额度。保留原 OAuth 和 KEYLESS 路由。宿主请求及隐私边界见 [安全说明](SECURITY.md)。下方未登录截图和早期集成验证记录来自上游。
+用 ChatGPT Plus / Pro 订阅登录 OpenAI Codex，无需填写 API Key。这个非官方 Fork 保留了上游的 OAuth 登录流程，并增加了以下功能：
 
-**在 DeepSeek Harness 里用 ChatGPT Plus / Pro 订阅登录 OpenAI Codex。**
+- **5 小时和 7 天剩余额度**：模型选择器旁优先显示 5 小时剩余百分比，点开可查看各窗口的重置倒计时。
+- **测试连接**：在「设置 → Codex 登录」检查额度接口并刷新数据，不发送模型请求。
+- **同步刷新**：登录页与对话框共用额度数据，退出登录时清除旧额度。
+
+本分支基于 [上游 v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18)，由 [zc1378273677-create](https://github.com/zc1378273677-create) 独立维护，沿用 [MIT 许可](LICENSE)，不代表上游、OpenAI 或 DeepSeek。未登录截图及早期集成验证记录来自上游。额度查询的隐私边界见 [安全说明](SECURITY.md)。
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.3.0--rc.4-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
 
 [English](README.en.md) | 中文
-
-Harness 其实已经把 Codex 该有的都带上了：OAuth 流程、token 刷新、凭证存储、连
-`chatgpt.com/backend-api` 的传输层。唯独缺一个发起登录的入口——`openai-codex` 的
-flow 早就注册好了，但没有任何地方去调它。
-
-这个插件提供登录入口和对话框里的订阅额度查询。它不实现 OAuth，不另存 token，也不负责刷新 token。
 
 ## 主要流程
 
