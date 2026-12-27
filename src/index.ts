@@ -4,7 +4,7 @@
  * The plugin is the Service class itself, which is what `ctx.authorization`
  * needs to be driven from a browser: constructing it registers `ctx.codexAuth`
  * and binds the same key as a Remote namespace, so the client half can mount
- * `remote.codexAuth` and talk to exactly this instance.
+ * `remote:codexAuth` and talk to exactly this instance.
  *
  * `name` is the module's own identity, used by the plugin list and the profile
  * patch's entry id. The class deliberately declares no `static inject`: its

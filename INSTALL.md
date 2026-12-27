@@ -23,7 +23,7 @@
 
 ```text
 请为我现在使用的 profile 安装并配置这个 DeepSeek Harness 插件：
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 装完做验证。先读那个仓库里的 INSTALL.md。
 
 硬性要求：
@@ -38,13 +38,13 @@ github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 1. 你找到的是哪个 profile、哪个 Harness 版本；
 2. 路由是否已存在，以及你具体改了什么；
 3. 你用哪种方式安装的插件，附上确切命令或操作；
-4. 我应该在「设置 -> Codex 登录」里看到什么；
+4. 我应该在「账号菜单 -> 设置 -> Codex 登录」里看到什么；
 5. 失败时仅提供脱敏的错误信息。
 ```
 
 ## 环境要求
 
-- 本次测试使用 **DeepSeek Harness `0.3.0-rc.4`**。`0.2.0-rc.2` 是开发依赖的版本。
+- 本版在 **DeepSeek Harness `0.4.0-rc.1`** 上验证；插件只声明兼容 DSH `^0.4.0-rc.1`，开发依赖也锁定在同一版本线。
   用 `dsh --version` 核对运行时版本，不要把桌面外壳版本当作 DSH 版本。
 - 一个 **ChatGPT Plus 或 Pro** 订阅。
 - 对 DSH home 的写权限（默认 `~/.dsh`，或 `$DSH_HOME`）。
@@ -64,7 +64,7 @@ github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 
 ## 2. 声明路由
 
-在 **设置 → 模型** 中查找 `openai-codex`。如果已有可用的订阅路由，保留原配置；否则添加该供应商，API Key 留空。不要覆盖其他供应商。如果当前界面要求必须填入密钥，先停止并核对是否选中了 `openai-codex`。
+在 **账号菜单 → 设置 → 模型** 中查找 `openai-codex`（DSH 0.4 的设置入口在左下角账号菜单）。如果已有可用的订阅路由，保留原配置；否则添加该供应商，API Key 留空。不要覆盖其他供应商。如果当前界面要求必须填入密钥，先停止并核对是否选中了 `openai-codex`。
 
 以下是目标配置的含义，供核对，**不要用它替换已有配置**：
 
@@ -95,17 +95,19 @@ pi-ai 的 ChatGPT OAuth——正是登录写进去的那份授权。
 打开侧边栏 **插件 → 添加插件**，输入：
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 ```
 
-确认来源、安装并启用。核对版本为 `0.1.2-quota.2`。不要在桌面端手改 profile 或用同名 npm 包代替。
+确认来源、安装并启用。核对版本为 `0.2.0-quota.0`。不要在桌面端手改 profile 或用同名 npm 包代替。
+
+> **安装前提示：** 该分支尚未推送时，上方的 GitHub 地址无法解析；需要先推送分支（见 [VERIFICATION.md](VERIFICATION.md)），或改用本地 tarball/链接安装。
 
 ### 由 CLI 管理的 profile → `dsh plugin add`
 
 以下命令仅用于由 CLI 管理的 `web` profile：
 
 ```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 ```
 
 ## 4. 重启
@@ -114,7 +116,7 @@ dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-q
 
 ## 5. 检查卡片
 
-打开 **设置 → Codex 登录**，应该看到：
+打开 **账号菜单 → 设置 → Codex 登录**，应该看到：
 
 ![Codex 登录，未登录状态](assets/screenshot-settings.png)
 
@@ -157,7 +159,7 @@ dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-q
 ## 排错
 
 如果重启后提示 `ERR_MODULE_NOT_FOUND: Cannot find package '@deepseek-ai/dsh-authorization'`，
-插件在读取账号前就已停止。请检查插件管理器里的安装来源和版本，更新到 `0.1.2-quota.2`
+插件在读取账号前就已停止。请检查插件管理器里的安装来源和版本，更新到 `0.2.0-quota.0`
 或更新版本，再重新启用。本地目录安装需要保留所链接的项目目录和构建产物；不需要
 在 profile 中单独安装 DSH 的服务包，也不需要退出账号。
 

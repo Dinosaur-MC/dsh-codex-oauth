@@ -103,7 +103,7 @@ async function loadFace() {
   const host = (names) => (specifier) => {
     if (specifier === 'react') return React
     if (specifier === 'react/jsx-runtime') return { Fragment, jsx, jsxs }
-    if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return makePrimitives(names)
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return makePrimitives(names)
     throw new Error(`unexpected require: ${specifier}`)
   }
   // A probe execution with an empty host, only to read the list the card
@@ -129,8 +129,8 @@ async function mountSlots(api) {
   const slots = []
   const ctx = {
     effect(callback) { callback() },
-    inject(keys, callback) { if (keys[0] === 'remote.codexAuth') callback(ctx) },
-    get(service) { return service === 'remote.codexAuth' ? api : undefined },
+    inject(keys, callback) { if (keys[0] === 'remote:codexAuth') callback(ctx) },
+    get(service) { return service === 'remote:codexAuth' ? api : undefined },
     locale: { register: () => () => {}, bind: () => (key) => key },
     slots: {
       inject(_slot, register) { register() },
@@ -606,7 +606,7 @@ test('the section claims one cell and the card is its whole content', async () =
   const ctx = {
     effect(callback) { callback() },
     inject(services, callback) {
-      if (services[0] === 'remote.codexAuth') callback({ ...ctx, remote: { codexAuth: apiReturning(status()), $mount: ctx.remote.$mount } })
+      if (services[0] === 'remote:codexAuth') callback({ ...ctx, remote: { codexAuth: apiReturning(status()), $mount: ctx.remote.$mount } })
     },
     locale: { register: () => () => {}, bind: () => (key) => key },
     slots: {

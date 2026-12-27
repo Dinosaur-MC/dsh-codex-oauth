@@ -2,12 +2,12 @@
 
 基于 [callqh/dsh-codex-oauth v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18)，原作者 Liuqh233，保留 [MIT 许可](LICENSE)。本分支由 [zc1378273677-create](https://github.com/zc1378273677-create) 维护，不代表上游、OpenAI 或 DeepSeek。
 
-**本 Fork 的改动**：增加模型选择器旁的订阅额度、分窗口重置倒计时和刷新，修补退出登录后可能残留旧额度的问题。保留原 OAuth 和 KEYLESS 路由。新增的宿主请求及隐私边界见 [安全说明](SECURITY.md)。额度功能已通过模拟测试，尚未用真实账号实测。下方原有登录截图和集成验证记录来自上游。
+**本 Fork 的改动**：在 [zc1378273677-create 的额度版](https://github.com/zc1378273677-create/dsh-codex-oauth) 基础上适配 **DeepSeek Harness 0.4.0-rc.1**：客户端 Remote 命名改为 `remote:codexAuth`、UI primitives 改用 `/client` 入口、补齐 React 19 与 `react-dom` 平台模块声明、升级 0.4 开发依赖，并更新冷启动、真实浏览器与回归测试。保留模型选择器旁的订阅额度、分窗口重置倒计时和刷新，以及原 OAuth 和 KEYLESS 路由。新增的宿主请求及隐私边界见 [安全说明](SECURITY.md)。额度功能已通过模拟测试，尚未用真实账号实测；登录截图已在 DSH 0.4.0-rc.1 的隔离、未登录环境中重新生成。
 
 **在 DeepSeek Harness 里用 ChatGPT Plus / Pro 订阅登录 OpenAI Codex。**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.3.0--rc.4-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
+[![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.4.0--rc.1-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
 
 [English](README.en.md) | 中文
 
@@ -28,16 +28,20 @@ flow 早就注册好了，但没有任何地方去调它。
 在 **插件 → 添加插件** 中输入以下 GitHub 地址，确认安装来源后启用：
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 ```
+
+该分支的版本为 `0.2.0-quota.0`，只声明兼容 DSH `^0.4.0-rc.1`。仍在 DSH 0.2/0.3 上使用的环境请保留旧版 `v0.1.2-quota.2`，不要混装。
+
+> **安装前提示：** 该分支尚未推送时，上面的 GitHub 地址无法解析；需要先推送分支（见 [VERIFICATION.md](VERIFICATION.md)），或改用本地 tarball/链接安装。
 
 上游和本分支的包名相同。已安装旧版时，先确认来源，再通过插件管理器移除旧包并安装测试版。**不必退出登录**，退出会删除现有凭证。
 
-在 **设置 → 模型** 确认已添加 `openai-codex`，使用订阅登录时不要填写 API Key。已配置的路由无需重复添加。请完全退出并重开一次 Harness，确认插件仍可用。其他安装方式和排错见 [INSTALL.md](INSTALL.md)。
+在 **账号菜单 → 设置 → 模型** 确认已添加 `openai-codex`，使用订阅登录时不要填写 API Key。已配置的路由无需重复添加。请完全退出并重开一次 Harness，确认插件仍可用。其他安装方式和排错见 [INSTALL.md](INSTALL.md)。
 
 ## 用法
 
-打开 **设置 → Codex 登录**。
+打开 **账号菜单 → 设置 → Codex 登录**。
 
 ![Codex 登录，未登录状态](assets/screenshot-settings.png)
 
@@ -67,7 +71,7 @@ github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
 
 ## 验证到什么程度
 
-测试版在 DSH `0.3.0-rc.4` 上验证了打包安装、本地链接和冷启动。自动测试使用模拟账号和额度响应，不代表已通过真实登录、额度请求或模型调用。测试范围和上游历史记录见 [VERIFICATION.md](VERIFICATION.md)。
+本版在 DSH `0.4.0-rc.1` 上验证了打包安装（`hoisted`/`isolated` × `autoInstallPeers`）、本地链接和冷启动，并在隔离实例中跑通真实浏览器加载、设置页登录卡片与模型选择器旁的额度控件。自动测试使用模拟账号和额度响应；隔离实例的 OAuth 探测只走到授权地址提示或设备码提示，不完成真实登录，也不请求真实额度或模型。`0.4.0-rc.1` 以下版本不在本分支的支持范围内。测试范围和上游历史记录见 [VERIFICATION.md](VERIFICATION.md)。
 
 ## 出问题了
 

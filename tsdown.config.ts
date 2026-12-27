@@ -7,11 +7,16 @@
  * The two things this file exists to get right:
  *
  * 1. ONLY platform seed words stay external. The page's seed table on this
- *    runtime is react, react/jsx-runtime, react-dom, react-dom/client,
- *    @deepseek-ai/cordis, dsh-client-store, dsh-client-ui-slots,
- *    dsh-client-ui-primitives and dsh-client-ui-dockkit. A `require()` the
- *    table cannot answer is an unconditional runtime throw, so anything else
- *    is inlined by `noExternal` rather than left as an import.
+ *    0.4.0-rc.1 runtime includes react, react/jsx-runtime, react-dom,
+ *    react-dom/client, @deepseek-ai/cordis, @deepseek-ai/dsh-client-store,
+ *    @deepseek-ai/dsh-client-ui-slots, @deepseek-ai/dsh-client-ui-slots/client,
+ *    @deepseek-ai/dsh-client-ui-primitives/client,
+ *    @deepseek-ai/dsh-client-ui-dockkit and @tanstack/react-virtual. A
+ *    `require()` the table cannot answer is an unconditional runtime throw,
+ *    so anything else is inlined by `deps.alwaysBundle` rather than left as
+ *    an import. `CLIENT_EXTERNALS` lists only the seed words this bundle uses;
+ *    `scripts/preflight.mjs` checks every emitted `require()` against the full
+ *    seed table.
  *
  * 2. CSS Modules compile in the bundle. Importing `x.module.css` yields the
  *    hashed class map, and the stylesheet text installs one
@@ -28,8 +33,11 @@ import { transform } from 'lightningcss'
 
 const id = 'dsh-codex-oauth'
 
-/** Externals answered by the page's platform seed table — and nothing else. */
-const CLIENT_EXTERNALS = ['react', 'react/jsx-runtime', '@deepseek-ai/dsh-client-ui-primitives']
+/** Subset of the page's platform seed table that this bundle requires. */
+const CLIENT_EXTERNALS = [
+  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
+]
 
 /**
  * Virtual-id wrapper keeping module CSS away from tsdown's own css pipeline.
@@ -55,10 +63,10 @@ export default defineConfig({
   // and a single-line map makes every front-end change a whole-file conflict.
   sourcemap: false,
   clean: false,
-  external: [...CLIENT_EXTERNALS],
-  // tsdown auto-externalizes package dependencies; anything NOT in the page's
-  // module table has to inline instead.
-  noExternal: (source: string) => (CLIENT_EXTERNALS.includes(source) ? undefined : true),
+  deps: {
+    neverBundle: CLIENT_EXTERNALS,
+    alwaysBundle: (source: string) => (CLIENT_EXTERNALS.includes(source) ? undefined : true),
+  },
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },

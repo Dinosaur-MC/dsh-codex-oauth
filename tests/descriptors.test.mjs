@@ -79,7 +79,7 @@ async function contributionOf() {
   const host = (names) => (specifier) => {
     if (specifier === 'react') return react
     if (specifier === 'react/jsx-runtime') return jsxRuntime
-    if (specifier === '@deepseek-ai/dsh-client-ui-primitives') return primitivesFor(names)
+    if (specifier === '@deepseek-ai/dsh-client-ui-primitives/client') return primitivesFor(names)
     throw new Error(`unexpected require: ${specifier}`)
   }
 
@@ -117,9 +117,20 @@ async function contributionOf() {
 test('the real reflection registry accepts the contribution', async () => {
   // The registry's own browser bundle, mounted on a real Cordis context, so
   // `ctx.typert.remotes.register` is the exact function the page calls.
-  const registryPath = join(dirname(require.resolve('@deepseek-ai/dsh-typert-registry/package.json')), 'lib/client.js')
+  const registryRoot = dirname(require.resolve('@deepseek-ai/dsh-typert-registry/package.json'))
+  const registryManifest = JSON.parse(await readFile(join(registryRoot, 'package.json'), 'utf8'))
+  // DSH 0.4 splits the registry's browser and Node entries under the same
+  // `./client` export. This lane needs the bundle the page loads, not the
+  // Node-flavoured entry that `import '@deepseek-ai/dsh-typert-registry/client'` selects.
+  const clientExport = registryManifest.exports?.['./client']
+  const clientEntry = typeof clientExport === 'string' ? clientExport : clientExport?.browser ?? clientExport?.default
+  assert.equal(typeof clientEntry, 'string', 'the registry package does not expose a browser client entry')
+  const registryPath = join(registryRoot, clientEntry)
   const cordis = await import('@deepseek-ai/cordis')
-  const registry = await loadFactory(registryPath, { '@deepseek-ai/cordis': cordis })
+  // DSH 0.4's browser registry builds its validators with zod, supplied by the
+  // page's module table (the plugin itself never requires it).
+  const zod = await import('zod')
+  const registry = await loadFactory(registryPath, { '@deepseek-ai/cordis': cordis, zod })
   const ctx = new Context()
   try {
     registry.apply(ctx)

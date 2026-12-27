@@ -22,14 +22,14 @@
  * One host-contract fact this file still depends on:
  *
  * - The page's module table — not a package this bundle could depend on — is
- *   where `@deepseek-ai/dsh-client-ui-primitives` comes from (it is one of the
+ *   where `@deepseek-ai/dsh-client-ui-primitives/client` comes from (it is one of the
  *   platform seed words). The gate below turns a host that renamed one of the
  *   primitives into a missing card instead of a blank settings dialog.
  *
  * ## Why registration does not wait for the Remote namespace
  *
  * The first version nested the slot registration inside
- * `ctx.inject(['remote.codexAuth'], …)`, so nothing was registered until
+ * `ctx.inject(['remote:codexAuth'], …)`, so nothing was registered until
  * `$mount` had resolved and the namespace service existed. That is one async
  * step too many in front of the only thing the user can see: if the mount fails
  * — for any reason, including one this plugin has not anticipated — the plugin
@@ -45,7 +45,7 @@
  * @module dsh-codex-oauth/client
  */
 import { createElement } from 'react'
-import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CONTRIBUTION, NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { CodexQuotaButton, type ComposerProps } from './CodexQuotaButton.tsx'
 import { CodexSignIn, REQUIRED_PRIMITIVES } from './CodexSignIn.tsx'
@@ -94,7 +94,8 @@ export function apply(ctx: ClientContext): void {
   // components, so a mistyped message key is a build error.
   const lookup = ctx.locale.bind(NS)
   const t = bindMessages(lookup)
-  const getApi = () => ctx.get(`remote.${NAMESPACE}`) as CodexApi | undefined
+  const remoteName = `remote:${NAMESPACE}`
+  const getApi = () => ctx.get(remoteName) as CodexApi | undefined
   const changes = new Set<() => void>()
   const onAuthChange = () => changes.forEach((notify) => notify())
 
@@ -136,8 +137,8 @@ export function apply(ctx: ClientContext): void {
 
   // The optional toolbar, unlike sign-in, can wait for the Remote service.
   // Never replace the native model picker or inspect its rendered label.
-  ctx.inject([`remote.${NAMESPACE}`], (scoped) => {
-    const read = async () => unwrap(await (scoped.get(`remote.${NAMESPACE}`) as CodexApi).quota())
+  ctx.inject([remoteName], (scoped) => {
+    const read = async () => unwrap(await (scoped.get(remoteName) as CodexApi).quota())
     scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
       name: TOOLBAR, id: 'codex-quota', order: 90, locale: NS, label: () => t('quota'),
     }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, read, changes, t })))

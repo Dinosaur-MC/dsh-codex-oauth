@@ -24,7 +24,7 @@ import {
   IconLoadingOutlineRegular,
   Input,
   StateDot,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import type { MessageKey } from './locales.ts'
 import type { AttemptView, CodexStatus } from '../wire.ts'

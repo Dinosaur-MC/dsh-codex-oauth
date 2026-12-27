@@ -23,7 +23,7 @@ You can also ask a Harness agent to help with installation:
 
 ```text
 Install and set up the DeepSeek Harness plugin at
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2 for the profile I am running,
+github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1 for the profile I am running,
 then verify it. Read INSTALL.en.md in that repository first.
 
 Ground rules:
@@ -41,14 +41,15 @@ When you are done, report:
 1. which profile and which Harness version you found;
 2. whether the route was already declared, and exactly what you changed;
 3. how you installed the plugin, with the exact command or action;
-4. what I should see in Settings -> Codex sign-in;
+4. what I should see in Account menu -> Settings -> Codex sign-in;
 5. any errors, with sensitive information removed.
 ```
 
 ## What you need
 
-- Tested with **DeepSeek Harness `0.3.0-rc.4`**. The development packages use
-  `0.2.0-rc.2`. Check `dsh --version` for the runtime, not the Desktop shell version.
+- Verified with **DeepSeek Harness `0.4.0-rc.1`**. This build declares compatibility
+  only with DSH `^0.4.0-rc.1`, and the development packages use the same line.
+  Check `dsh --version` for the runtime, not the Desktop shell version.
 - A **ChatGPT Plus or Pro** subscription.
 - Write access to your DSH home (`~/.dsh` by default, or `$DSH_HOME`).
 
@@ -68,7 +69,7 @@ decides how the plugin gets installed.
 
 ## 2. Declare the route
 
-Look for `openai-codex` in **Settings → Models**. Keep an existing working subscription route. If missing, add the provider and leave the API key blank. If the form requires a key, stop and check the provider name.
+Look for `openai-codex` in **Account menu → Settings → Models** (DSH 0.4 keeps Settings in the account menu at the bottom of the sidebar). Keep an existing working subscription route. If missing, add the provider and leave the API key blank. If the form requires a key, stop and check the provider name.
 
 This example shows the intended route. **Do not replace an existing configuration with it.**
 
@@ -99,17 +100,19 @@ Upstream and the fork share a package name. Check the existing source and versio
 In **Plugins → Add plugin**, enter:
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 ```
 
-Confirm the source, install and enable it, then check for version `0.1.2-quota.2`. Do not edit the Desktop profile manually or substitute an npm package with the same name.
+Confirm the source, install and enable it, then check for version `0.2.0-quota.0`. This branch supports DSH `^0.4.0-rc.1` only; keep `v0.1.2-quota.2` for DSH 0.2/0.3. Do not edit the Desktop profile manually or substitute an npm package with the same name.
+
+> **Before installing:** until this branch is pushed, the GitHub spec above cannot be resolved. Push the branch first (see [VERIFICATION.md](VERIFICATION.md)), or install a local tarball/link instead.
 
 ### CLI-managed profiles → `dsh plugin add`
 
 For the CLI-managed `web` profile only:
 
 ```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 ```
 
 ## 4. Restart
@@ -118,7 +121,7 @@ Hot reload may activate the plugin immediately. To test the startup fix, save yo
 
 ## 5. Check the card
 
-Open **Settings → Codex sign-in**. You should see:
+Open **Account menu → Settings → Codex sign-in**. You should see:
 
 ![Codex sign-in, not signed in](assets/screenshot-settings.png)
 
@@ -166,7 +169,7 @@ Remove `dsh-codex-oauth` in Plugin Manager. Only click **Sign out** first if you
 
 If startup reports `ERR_MODULE_NOT_FOUND: Cannot find package '@deepseek-ai/dsh-authorization'`,
 the plugin failed before it could read the account. Check the source and version in Plugin
-Manager, update to `0.1.2-quota.2` or newer and enable the plugin again. For a local link,
+Manager, update to `0.2.0-quota.0` or the corresponding branch build and enable the plugin again. For a local link,
 keep the checkout and its built files in place. Do not install DSH services into the profile
 or sign out to fix this error.
 

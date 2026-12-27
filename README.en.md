@@ -2,12 +2,12 @@
 
 Based on [callqh/dsh-codex-oauth v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18) by Liuqh233, under the original [MIT license](LICENSE). Maintained independently by [zc1378273677-create](https://github.com/zc1378273677-create). Not endorsed by upstream, OpenAI or DeepSeek.
 
-**Fork changes:** remaining quota beside the model picker, per-window reset countdowns, refresh controls and stale quota cleanup on sign-out. OAuth and KEYLESS routing are unchanged. See [Security](SECURITY.md) for the new host request. Quota tests use simulated responses; live account verification is pending. The original sign-in screenshot and integration results below are from upstream.
+**Fork changes:** adapts [zc1378273677-create's quota fork](https://github.com/zc1378273677-create/dsh-codex-oauth) to **DeepSeek Harness 0.4.0-rc.1**: the client Remote is named `remote:codexAuth`, UI primitives come from `/client`, `react-dom` is declared in the platform seed set, and the dev dependencies and regression tests target the 0.4 line. Remaining quota beside the model picker, per-window reset countdowns, refresh controls and stale quota cleanup on sign-out are retained, as are OAuth and KEYLESS routing. See [Security](SECURITY.md) for the host request. Quota tests use simulated responses; live account verification is pending. The sign-in screenshot was regenerated from an isolated, signed-out DSH 0.4.0-rc.1 instance.
 
 **Sign in to OpenAI Codex from DeepSeek Harness with your ChatGPT Plus/Pro subscription.**
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.3.0--rc.4-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
+[![DeepSeek Harness](https://img.shields.io/badge/DSH%20tested-0.4.0--rc.1-4B6EF5)](https://github.com/deepseek-ai/deepseek-harness)
 
 English | [中文](README.md)
 
@@ -24,16 +24,20 @@ It implements no OAuth, stores no token, and never refreshes a grant.
 In **Plugins → Add plugin**, enter this GitHub spec, confirm the source and enable it:
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#dsh-0.4.0-rc.1
 ```
+
+This branch is version `0.2.0-quota.0` and declares compatibility only with DSH `^0.4.0-rc.1`. Environments still using DSH 0.2/0.3 should keep the older `v0.1.2-quota.2` build; do not mix them.
+
+> **Before installing:** until this branch is pushed, the GitHub spec above cannot be resolved. Push the branch first (see [VERIFICATION.md](VERIFICATION.md)), or install a local tarball/link instead.
 
 Upstream and this fork share a package name. If an older copy is installed, check its source before removing it in Plugin Manager and installing this build. **Do not sign out to upgrade**: signing out deletes the stored grant.
 
-In **Settings → Models**, check for `openai-codex`. Add it only if missing and leave the API key blank for subscription sign-in. Fully quit and reopen Harness once to verify startup. For other installation methods and troubleshooting, see [INSTALL.en.md](INSTALL.en.md).
+In **Account menu → Settings → Models**, check for `openai-codex`. Add it only if missing and leave the API key blank for subscription sign-in. Fully quit and reopen Harness once to verify startup. For other installation methods and troubleshooting, see [INSTALL.en.md](INSTALL.en.md).
 
 ## Use
 
-Open **Settings → Codex sign-in**.
+Open **Account menu → Settings → Codex sign-in**.
 
 ![Codex sign-in, not signed in](assets/screenshot-settings.png)
 
@@ -56,7 +60,7 @@ The control queries every five minutes and at reset; countdown ticks are local. 
 
 ## Verified
 
-The test build was checked with DSH `0.3.0-rc.4` for packaged installs, local links and cold starts. Automated tests use simulated accounts and quota responses. They do not establish live sign-in, quota access or inference. See [VERIFICATION.md](VERIFICATION.md) for the scope and historical upstream results.
+This build was checked with DSH `0.4.0-rc.1` for packaged installs (`hoisted`/`isolated` × `autoInstallPeers`), local links and cold starts. An isolated instance also loaded the real browser bundle and exercised the settings sign-in card and the quota control beside the model picker. Automated tests use simulated accounts and quota responses; the isolated OAuth probe stops at the authorize URL or device-code prompt, without completing a live sign-in, quota request or model call. Versions below `0.4.0-rc.1` are outside this branch's support range. See [VERIFICATION.md](VERIFICATION.md) for the scope and historical upstream results.
 
 ## Not working?
 

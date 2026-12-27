@@ -34,7 +34,7 @@ const HOST_PATH_PATTERNS = [
 
 /**
  * The page's platform seed table, read from the web frontend's boot code on
- * 0.2.0-rc.2 (`staticModules`). These are the only specifiers a plugin bundle
+ * 0.4.0-rc.1 (`staticModules`). These are the only specifiers a plugin bundle
  * may leave external; everything else it imports has to be inlined by tsdown.
  */
 const PLATFORM_SEED = new Set([
@@ -45,8 +45,10 @@ const PLATFORM_SEED = new Set([
   '@deepseek-ai/cordis',
   '@deepseek-ai/dsh-client-store',
   '@deepseek-ai/dsh-client-ui-slots',
-  '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-slots/client',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
   '@deepseek-ai/dsh-client-ui-dockkit',
+  '@tanstack/react-virtual',
 ])
 
 const failures = []
@@ -79,6 +81,7 @@ const pkg = await readJson('package.json')
 
 // ---------------------------------------------------------------- manifest --
 check('dsh.bundle.patch names the patch file', pkg.dsh?.bundle?.patch === './cordis.patch.yml', pkg.dsh?.bundle?.patch)
+check('engines.dsh targets the 0.4 line', pkg.engines?.dsh === '^0.4.0-rc.1', pkg.engines?.dsh)
 check('dsh.client.platform is web', pkg.dsh?.client?.platform === 'web', pkg.dsh?.client?.platform)
 check('exports["./client"] points at the bundle', pkg.exports?.['./client'] === './client/client.js', pkg.exports?.['./client'])
 check('exports["."] default points at lib/index.js', pkg.exports?.['.']?.default === './lib/index.js', pkg.exports?.['.']?.default)

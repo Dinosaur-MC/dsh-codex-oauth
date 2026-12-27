@@ -34,20 +34,30 @@
  *
  * Options:
  *   --dsh <path>       dsh CLI entry point (or DSH_BIN). Required.
- *   --source <name>    profile whose patch layer is mirrored. Default: desktop.
+ *   --source <name>    profile whose patch layer is mirrored, or built-in `empty`
+ *                      for a fresh isolated profile. Default: desktop.
  *   --name <name>      staging profile name. Default: codex-staging.
  *   --keep             leave the staging profile in place for inspection.
  *   --startup-only     check boot and read-only RPCs without starting OAuth.
+ *   --browser          also drive the real settings page in Chromium.
+ *   --screenshot <path> capture the signed-out settings card to this file
+ *                      (overwrites an existing file, including tracked assets).
  *   --timeout <ms>     how long to wait for the boot banner. Default: 120000.
  */
 import { spawn } from 'node:child_process'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
+import { cmdInvocation } from './win-command.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+// Windows exposes npm/pnpm as .cmd shims; a bare name cannot be spawned
+// directly by Node on that platform.
+const WINDOWS = process.platform === 'win32'
+const NPM = WINDOWS ? 'npm.cmd' : 'npm'
+const PNPM = WINDOWS ? 'pnpm.cmd' : 'pnpm'
 
 /** Parse the flags this script understands. */
 function parseArgs(argv) {
@@ -89,7 +99,8 @@ async function freePort() {
  */
 function run(command, args, options = {}) {
   return new Promise((done, fail) => {
-    const child = spawn(command, args, { stdio: 'inherit', ...options })
+    const plan = cmdInvocation(command, args, options)
+    const child = spawn(plan.command, plan.args, { stdio: 'inherit', ...plan.options })
     child.on('error', fail)
     child.on('exit', (code) => done(code ?? 1))
   })
@@ -258,22 +269,65 @@ async function browserProbe(url, check, screenshotPath) {
     // The shell boots the client plugin graph asynchronously.
     await page.waitForTimeout(9000)
 
-    // A first-run notice covers the settings trigger; its control is localised.
-    for (const name of ['Continue', 'Got it', 'OK', '知道了', '继续']) {
-      const button = page.getByRole('button', { name, exact: true })
-      if (await button.count() > 0) {
-        await button.first().click().catch(() => {})
-        await page.waitForTimeout(600)
-        break
+    // A first-run onboarding dialog may cover the page. It can be multi-step,
+    // and the account menu is unreachable until it is gone: advance the known
+    // controls, or dismiss it with Escape, before looking for the menu.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      if (await page.locator('[role="dialog"]').count() === 0) break
+      let advanced = false
+      for (const name of ['Continue', 'Got it', 'OK', '知道了', '继续']) {
+        const button = page.getByRole('dialog').getByRole('button', { name, exact: true })
+        if (await button.count() > 0) {
+          await button.first().click().catch(() => {})
+          advanced = true
+          await page.waitForTimeout(600)
+          break
+        }
+      }
+      if (!advanced) {
+        await page.keyboard.press('Escape').catch(() => {})
+        await page.waitForTimeout(500)
       }
     }
 
-    // The settings trigger advertises Alt+Meta+, — the shortcut sidesteps any
-    // overlay that is still up.
-    await page.keyboard.press('Alt+Meta+Comma').catch(() => {})
-    await page.waitForTimeout(1500)
+    // DSH 0.4 moved Settings into the account menu; older builds exposed a
+    // direct sidebar trigger. Try the account menu first, then the legacy
+    // trigger and shortcut, so the same lane works across both layouts.
+    const openSettings = async () => {
+      // Hydration can lag the fixed settle wait on a loaded CI machine. Retry
+      // the menu gesture instead of treating one missed click as a UI failure.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (await page.locator('[role="dialog"]').count() > 0) return
+        const account = page.getByRole('button', { name: /账号菜单|Account menu/ })
+        await account.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {})
+        if (await account.count() > 0) {
+          await account.first().click({ force: true }).catch(() => {})
+          await page.waitForTimeout(700)
+        }
+        let item = page.getByRole('menuitem').filter({ hasText: /设置|Settings/ })
+        await item.first().waitFor({ state: 'visible', timeout: 2500 }).catch(() => {})
+        if (await item.count() === 0) {
+          const more = page.getByRole('button', { name: '更多', exact: true })
+          if (await more.count() > 0) {
+            await more.first().click({ force: true }).catch(() => {})
+            await page.waitForTimeout(500)
+            item = page.getByRole('menuitem').filter({ hasText: /设置|Settings/ })
+            await item.first().waitFor({ state: 'visible', timeout: 2500 }).catch(() => {})
+          }
+        }
+        if (await item.count() > 0) {
+          await item.first().click({ force: true }).catch(() => {})
+          await page.locator('[role="dialog"]').first().waitFor({ state: 'visible', timeout: 4000 }).catch(() => {})
+          if (await page.locator('[role="dialog"]').count() > 0) return
+        }
+        await page.waitForTimeout(1000)
+      }
+    }
+    if (await page.locator('[role="dialog"]').count() === 0) await openSettings()
     if (await page.locator('[role="dialog"]').count() === 0) {
-      const trigger = page.getByRole('button', { name: 'Settings', exact: true })
+      await page.keyboard.press('Alt+Meta+Comma').catch(() => {})
+      await page.waitForTimeout(500)
+      const trigger = page.getByRole('button', { name: /^(Settings|设置)$/ })
       if (await trigger.count() > 0) await trigger.first().click({ force: true }).catch(() => {})
       await page.waitForTimeout(1500)
     }
@@ -284,7 +338,10 @@ async function browserProbe(url, check, screenshotPath) {
     check('its settings section registered', lines.some((line) => line.includes('section')), lines.join(' | '))
 
     // The nav label follows the UI language, so both spellings are accepted.
-    const tab = page.getByRole('button', { name: /Codex sign-in|Codex 登录/, exact: true })
+    // Current settings rows expose the label on a child span, so fall back to text.
+    let tab = page.getByRole('button', { name: /Codex sign-in|Codex 登录/, exact: true })
+    if (await tab.count() === 0) tab = page.getByText(/^(Codex sign-in|Codex 登录)$/)
+    await tab.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
     check('the section appears in the settings nav', await tab.count() > 0, 'no Codex entry in the sidebar')
     if (await tab.count() > 0) {
       await tab.first().click()
@@ -298,11 +355,45 @@ async function browserProbe(url, check, screenshotPath) {
     check('the card offers a sign-in control', await dialog.locator('button').count() > 0, 'no control in the card')
 
     if (screenshotPath !== undefined) {
+      if (await dialog.count() === 0) throw new Error('--screenshot requested, but the settings dialog is not open')
       const target = resolve(root, screenshotPath)
       await mkdir(dirname(target), { recursive: true })
       await dialog.screenshot({ path: target })
       process.stdout.write(`stage-verify: card screenshot written to ${target}\n`)
     }
+
+    // The second client surface: the quota control beside the model picker.
+    // It is intentionally conditional on the provider, so drive the real model
+    // selector and assert that choosing an openai-codex model mounts it.
+    await page.keyboard.press('Escape').catch(() => {})
+    await page.waitForTimeout(700)
+    const modelButton = page.getByRole('button', { name: /请选择模型|选择模型|Select model/i }).first()
+    await modelButton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+    let selectedCodex = false
+    if (await modelButton.count() > 0) {
+      await modelButton.click({ force: true }).catch(() => {})
+      await page.waitForTimeout(800)
+      // 0.4 renders each model option with a span carrying its provider id, so
+      // target openai-codex explicitly rather than taking whatever is first.
+      const codexModel = page.locator('[role="menuitemradio"]:has([data-provider-id="openai-codex"])').first()
+      await codexModel.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
+      if (await codexModel.count() > 0) {
+        await codexModel.click({ force: true }).catch(() => {})
+        await page.waitForTimeout(2500)
+        selectedCodex = await page.locator('button[aria-haspopup="menu"]:has([data-provider-id="openai-codex"])').count() > 0
+      }
+    }
+    check(
+      'the model picker selects an openai-codex model',
+      selectedCodex,
+      'no openai-codex model option could be selected',
+    )
+    const quota = page.getByRole('button', { name: /Codex.*(额度|quota)/i })
+    check(
+      'the quota toolbar mounts once a Codex model is selected',
+      await quota.count() > 0,
+      'no Codex quota control appeared beside the model picker',
+    )
   } finally {
     await browser.close()
   }
@@ -419,8 +510,6 @@ if (typeof options.dsh !== 'string' || options.dsh.length === 0) {
 // promise — "it never touches your profile" — true and incomplete at once.
 const sourceHome = options.sourceHome ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
 const sourceDir = join(sourceHome, 'profiles', options.source)
-const stageHome = await mkdtemp(join(tmpdir(), 'dsh-stage-verify-'))
-const stageDir = join(stageHome, 'profiles', options.name)
 const failures = []
 
 /** Record one assertion. */
@@ -429,9 +518,25 @@ function check(label, ok, detail) {
   if (!ok) failures.push(label)
 }
 
-process.stdout.write(`stage-verify: mirroring profile ${JSON.stringify(options.source)} from ${sourceHome}\n`)
-process.stdout.write(`stage-verify: staging in ${stageHome}\n`)
-const sourcePatch = await readFile(join(sourceDir, 'cordis.patch.yml'), 'utf8')
+let sourcePatch
+let sourceWorkspace
+if (options.source === 'empty') {
+  // Built-in empty profile: a fresh machine needs no pre-created files under
+  // DSH_HOME. It only declares the workspace layout; the staging step adds
+  // the package, profile manifest and Codex route below.
+  process.stdout.write('stage-verify: using the built-in empty profile\n')
+  sourcePatch = '# Built-in empty profile; stage-verify adds the Codex route.\n'
+  sourceWorkspace = '# Minimal profile for an isolated plugin smoke.\npackages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\n'
+} else {
+  process.stdout.write(`stage-verify: mirroring profile ${JSON.stringify(options.source)} from ${sourceHome}\n`)
+  try {
+    sourcePatch = await readFile(join(sourceDir, 'cordis.patch.yml'), 'utf8')
+    sourceWorkspace = await readFile(join(sourceDir, 'pnpm-workspace.yaml'), 'utf8')
+  } catch (error) {
+    process.stderr.write(`stage-verify: cannot read source profile ${sourceDir}: ${error instanceof Error ? error.message : String(error)}\n`)
+    process.exit(2)
+  }
+}
 // The bundle's own patch supplies the row, so a profile that lists the bundle
 // needs no insert of its own. A profile that carries an explicit row WOULD get
 // the insert twice, and the loader rejects that.
@@ -440,120 +545,134 @@ if (/^\s*-\s*id:\s*codex-oauth\s*$/m.test(sourcePatch)) {
   process.exit(2)
 }
 
-await mkdir(stageDir, { recursive: true })
-// Install the shipped archive: link: would reuse development node_modules and
-// hide both accidental host dependencies and missing host module resolution.
-const packed = await run('npm', ['pack', '--ignore-scripts', '--pack-destination', stageHome], { cwd: root })
-if (packed !== 0) throw new Error('staging package creation failed')
-const packageManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-const archive = join(stageHome, `${packageManifest.name}-${packageManifest.version}.tgz`)
-await cp(join(sourceDir, 'pnpm-workspace.yaml'), join(stageDir, 'pnpm-workspace.yaml'))
-await writeFile(join(stageDir, 'cordis.yml'), '# staging profile; the tree is composed as patches\n[]\n')
-await writeFile(join(stageDir, 'package.json'), `${JSON.stringify({
-  name: `dsh-profile-${options.name}`,
-  private: true,
-  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-codex-oauth'] } },
-  dependencies: { 'dsh-codex-oauth': `file:${archive}` },
-}, null, 2)}\n`)
-// The route the card needs is part of the mirror too: without it the probe
-// reports `routeConfigured: false` and the sign-in would not make Codex usable.
-const patch = sourcePatch.trimEnd().includes('id: llm-pi-ai')
-  ? sourcePatch
-  : `${sourcePatch.trimEnd()}\n- id: llm-pi-ai\n  name: "@deepseek-ai/dsh-llm-pi-ai"\n  config:\n    providers:\n      openai-codex: {}\n`
-await writeFile(join(stageDir, 'cordis.patch.yml'), patch)
-
-process.stdout.write('stage-verify: installing the staging profile\n')
-const installed = await run('pnpm', ['install', '--ignore-scripts'], { cwd: stageDir })
-if (installed !== 0) {
-  process.stderr.write('stage-verify: pnpm install failed\n')
-  process.exit(1)
-}
-
-const port = await freePort()
-process.stdout.write(`stage-verify: booting ${JSON.stringify(options.name)} on port ${String(port)}\n`)
-const child = spawn(process.execPath, [options.dsh, '--profile', options.name, '--no-open', '--port', String(port)], {
-  stdio: ['ignore', 'pipe', 'pipe'],
-  env: { ...process.env, DSH_HOME: stageHome },
-})
-
-let url
+// Create staging only after the source profile has been validated, so a bad
+// argument cannot leak a temporary home.
+const stageHome = await mkdtemp(join(tmpdir(), 'dsh-stage-verify-'))
+const stageDir = join(stageHome, 'profiles', options.name)
+process.stdout.write(`stage-verify: staging in ${stageHome}\n`)
+let stageError
+let child
 try {
-  const banner = await waitForBanner(child, options.timeout)
-  url = banner.url
-  check('the profile boots with this bundle in it', true)
-  // The audit line is what the launcher prints for an entry that never
-  // activated; its absence is the assertion.
-  const audit = /did not activate|: failed\b|disabling profile plugin|pending \(waiting for service:/.exec(banner.output)
-  check('no entry failed to activate', audit === null, audit?.[0])
+  await mkdir(stageDir, { recursive: true })
+  // Install the shipped archive: link: would reuse development node_modules and
+  // hide both accidental host dependencies and missing host module resolution.
+  const packed = await run(NPM, ['pack', '--ignore-scripts', '--pack-destination', stageHome], { cwd: root })
+  if (packed !== 0) throw new Error('staging package creation failed')
+  const packageManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+  const archive = join(stageHome, `${packageManifest.name}-${packageManifest.version}.tgz`)
+  await writeFile(join(stageDir, 'pnpm-workspace.yaml'), sourceWorkspace)
+  await writeFile(join(stageDir, 'cordis.yml'), '# staging profile; the tree is composed as patches\n[]\n')
+  await writeFile(join(stageDir, 'package.json'), `${JSON.stringify({
+    name: `dsh-profile-${options.name}`,
+    private: true,
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-codex-oauth'] } },
+    dependencies: { 'dsh-codex-oauth': `file:${archive}` },
+  }, null, 2)}\n`)
+  // The route the card needs is part of the mirror too: without it the probe
+  // reports `routeConfigured: false` and the sign-in would not make Codex usable.
+  const patch = sourcePatch.trimEnd().includes('id: llm-pi-ai')
+    ? sourcePatch
+    : `${sourcePatch.trimEnd()}\n- id: llm-pi-ai\n  name: "@deepseek-ai/dsh-llm-pi-ai"\n  config:\n    providers:\n      openai-codex: {}\n`
+  await writeFile(join(stageDir, 'cordis.patch.yml'), patch)
 
-  const session = await openSession(url)
-  const row = /\{"id":"dsh-codex-oauth"[^}]*\}/.exec(session.html)?.[0]
-  check('the client bundle is in the page module graph', row !== undefined, 'no graph row for dsh-codex-oauth')
+  process.stdout.write('stage-verify: installing the staging profile\n')
+  const installed = await run(PNPM, ['install', '--ignore-scripts'], { cwd: stageDir })
+  if (installed !== 0) throw new Error('stage-verify: pnpm install failed')
 
-  const account = await callRemote(url, session.cookie, 'account/getState')
-  check('built-in account service remains available', account?.ok === true, JSON.stringify(account?.error ?? null))
-
-  const status = await callRemote(url, session.cookie, 'codexAuth/status')
-  check('codexAuth/status answers', status?.ok === true, JSON.stringify(status?.error ?? null))
-  const value = status?.value ?? {}
-  check('the one host call reports ready', value.ready === true, JSON.stringify(value))
-  check('the llm-pi-ai flow is registered for openai-codex', value.flowAvailable === true, JSON.stringify(value))
-  check('the profile declares the codex route', value.routeConfigured === true, JSON.stringify(value))
-
-  // The one method with an argument: this is what proves the wire field the
-  // client declares matches the host method's own parameter name.
-  const answered = await callRemote(url, session.cookie, 'codexAuth/answer', { value: 'browser' })
-  check(
-    'codexAuth/answer reaches the host method with its argument',
-    answered?.ok === false && /没有等待回答的问题/.test(answered?.error?.message ?? ''),
-    JSON.stringify(answered?.error ?? answered?.value ?? null),
-  )
-
-  // The route as the MODELS page sees it. The card no longer lives in a
-  // provider row, but the row still has to exist and be addressable, because it
-  // is what makes the route configurable — and a route the page cannot show is
-  // a route the user cannot fix.
-  const directory = await callRemote(url, session.cookie, 'llm/listConfigurableProviders')
-  const codexRow = Array.isArray(directory?.value)
-    ? directory.value.find((entry) => entry?.provider === 'openai-codex')
-    : undefined
-  check('the Models page lists the openai-codex row', codexRow !== undefined, JSON.stringify(directory?.value ?? directory?.error ?? null))
-  check(
-    'the row is addressable in the profile config',
-    Array.isArray(codexRow?.settingsPath)
-      && codexRow.settingsPath.join('.') === 'providers.openai-codex'
-      && codexRow.settingsNs === 'llm-pi-ai',
-    `settingsNs=${JSON.stringify(codexRow?.settingsNs)} path=${JSON.stringify(codexRow?.settingsPath)}`,
-  )
-
-  // The prompt relay, against the REAL flow.
-  //
-  // pi-ai's `openaiCodexOAuth.login()` asks which login method to use before it
-  // does anything else, so starting a sign-in and withdrawing it at that first
-  // question makes no network call and commits no credential — while exercising
-  // the one interaction a user cannot avoid and the one the previous
-  // implementation got wrong (it rendered this choice as a free-text field).
-  if (options.startupOnly !== true) {
-    await signInProbe(url, session.cookie, check)
-    await browserLoginProbe(url, session.cookie, check)
-  }
-
-  if (options.browser === true || options.screenshot !== undefined) {
-    await browserProbe(url, check, options.screenshot)
-  }
-} finally {
-  child.kill('SIGTERM')
-  await new Promise((done) => {
-    const timer = setTimeout(() => { child.kill('SIGKILL'); done() }, 5000)
-    child.on('exit', () => { clearTimeout(timer); done() })
+  const port = await freePort()
+  process.stdout.write(`stage-verify: booting ${JSON.stringify(options.name)} on port ${String(port)}\n`)
+  child = spawn(process.execPath, [options.dsh, '--profile', options.name, '--no-open', '--port', String(port)], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, DSH_HOME: stageHome },
   })
+
+  let url
+  try {
+    const banner = await waitForBanner(child, options.timeout)
+    url = banner.url
+    check('the profile boots with this bundle in it', true)
+    // The audit line is what the launcher prints for an entry that never
+    // activated; its absence is the assertion.
+    const audit = /did not activate|: failed\b|disabling profile plugin|pending \(waiting for service:/.exec(banner.output)
+    check('no entry failed to activate', audit === null, audit?.[0])
+
+    const session = await openSession(url)
+    const row = /\{"id":"dsh-codex-oauth"[^}]*\}/.exec(session.html)?.[0]
+    check('the client bundle is in the page module graph', row !== undefined, 'no graph row for dsh-codex-oauth')
+
+    const account = await callRemote(url, session.cookie, 'account/getState')
+    check('built-in account service remains available', account?.ok === true, JSON.stringify(account?.error ?? null))
+
+    const status = await callRemote(url, session.cookie, 'codexAuth/status')
+    check('codexAuth/status answers', status?.ok === true, JSON.stringify(status?.error ?? null))
+    const value = status?.value ?? {}
+    check('the one host call reports ready', value.ready === true, JSON.stringify(value))
+    check('the llm-pi-ai flow is registered for openai-codex', value.flowAvailable === true, JSON.stringify(value))
+    check('the profile declares the codex route', value.routeConfigured === true, JSON.stringify(value))
+
+    // The one method with an argument: this is what proves the wire field the
+    // client declares matches the host method's own parameter name.
+    const answered = await callRemote(url, session.cookie, 'codexAuth/answer', { value: 'browser' })
+    check(
+      'codexAuth/answer reaches the host method with its argument',
+      answered?.ok === false && /没有等待回答的问题/.test(answered?.error?.message ?? ''),
+      JSON.stringify(answered?.error ?? answered?.value ?? null),
+    )
+
+    // The route as the MODELS page sees it. The card no longer lives in a
+    // provider row, but the row still has to exist and be addressable, because it
+    // is what makes the route configurable — and a route the page cannot show is
+    // a route the user cannot fix.
+    const directory = await callRemote(url, session.cookie, 'llm/listConfigurableProviders')
+    const codexRow = Array.isArray(directory?.value)
+      ? directory.value.find((entry) => entry?.provider === 'openai-codex')
+      : undefined
+    check('the Models page lists the openai-codex row', codexRow !== undefined, JSON.stringify(directory?.value ?? directory?.error ?? null))
+    check(
+      'the row is addressable in the profile config',
+      Array.isArray(codexRow?.settingsPath)
+        && codexRow.settingsPath.join('.') === 'providers.openai-codex'
+        && codexRow.settingsNs === 'llm-pi-ai',
+      `settingsNs=${JSON.stringify(codexRow?.settingsNs)} path=${JSON.stringify(codexRow?.settingsPath)}`,
+    )
+
+    // The prompt relay, against the REAL flow.
+    //
+    // pi-ai's `openaiCodexOAuth.login()` asks which login method to use before it
+    // does anything else, so starting a sign-in and withdrawing it at that first
+    // question makes no network call and commits no credential — while exercising
+    // the one interaction a user cannot avoid and the one the previous
+    // implementation got wrong (it rendered this choice as a free-text field).
+    if (options.startupOnly !== true) {
+      await signInProbe(url, session.cookie, check)
+      await browserLoginProbe(url, session.cookie, check)
+    }
+
+    if (options.browser === true || options.screenshot !== undefined) {
+      await browserProbe(url, check, options.screenshot)
+    }
+  } finally {
+    child.kill('SIGTERM')
+    await new Promise((done) => {
+      const timer = setTimeout(() => { child.kill('SIGKILL'); done() }, 5000)
+      child.on('exit', () => { clearTimeout(timer); done() })
+    })
+  }
+} catch (error) {
+  stageError = error
+} finally {
   // A failed run keeps its home: the state that produced the failure is the
   // evidence, and deleting it would delete the only copy.
-  if (options.keep === true || failures.length > 0) {
+  if (options.keep === true || failures.length > 0 || stageError !== undefined) {
     process.stdout.write(`stage-verify: kept ${stageHome}\n`)
   } else {
     await rm(stageHome, { recursive: true, force: true })
   }
+}
+
+if (stageError !== undefined) {
+  process.stderr.write(`stage-verify: ${stageError.stack ?? String(stageError)}\n`)
+  process.exit(1)
 }
 
 if (failures.length > 0) {

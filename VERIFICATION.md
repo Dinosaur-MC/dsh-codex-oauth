@@ -1,5 +1,84 @@
 # VERIFICATION
 
+## DSH 0.4.0-rc.1 migration — `0.2.0-quota.0` (local branch `dsh-0.4.0-rc.1`, unreleased)
+
+Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after an
+independent review, against the installed, packaged DSH **0.4.0-rc.1** (asar;
+Node and embedded runtime **v24.22.3**, pnpm **12.4.2**) on Windows. This branch is
+based on the zc quota fork and declares `engines.dsh: ^0.4.0-rc.1` and optional
+host peers at the same version. It has **not been pushed or tagged**, and the live
+desktop profile was not modified. Earlier sections in this file are historical
+records for DSH 0.2/0.3 and do not describe this build.
+
+**Changes needed for 0.4**
+
+- Client Remote names now use the 0.4 spelling `remote:codexAuth` for both
+  `ctx.inject` and `ctx.get`; UI primitives are imported from
+  `@deepseek-ai/dsh-client-ui-primitives/client`.
+- `tsdown.config.ts` and `scripts/preflight.mjs` declare the 0.4 platform seed
+  modules (`react-dom`, `react-dom/client`, primitives `/client`); the bundle
+  keeps React, react-dom and primitives external and inlines its own code/CSS.
+- Development dependencies are on `0.4.0-rc.1`, Cordis 4.3.0, React/react-dom
+  19.3.1 and zod 4.6.6. The descriptor test loads the 0.4 registry's **browser**
+  export (`exports['./client'].browser`) and supplies its `zod` external, so
+  the real browser bundle still validates our contribution.
+- Windows `.cmd` shims are invoked through `cmd.exe /d /s /c` with quoted and
+  escaped arguments (`scripts/win-command.mjs`) instead of `shell: true`;
+  tests and `stage-verify` use this helper, so TEMP or checkout paths with
+  spaces are not split into separate arguments. The packaging test skips
+  cleanly when npm or pnpm is absent from PATH.
+- Review follow-ups also moved the quota signed-out message to the 0.4
+  account-menu settings path (`账号菜单 → 设置 → Codex 登录` /
+  `Account menu → Settings → Codex sign-in`), refreshed the 0.4 platform
+  seed list, removed an unused release-age exemption, and noted in README/INSTALL
+  that the GitHub install ref resolves only after this branch is pushed.
+
+**Results**
+
+- `pnpm run check` passed: host/client typecheck, build, and all preflight
+  assertions (module loader, platform seed words, inlined CSS, no build paths).
+- `pnpm test`: **64/64 passed** (including the new Windows `.cmd` quoting
+  test). `tests/packaging.test.mjs` ran the real
+  DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
+  `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
+  without host packages or build scripts in the staging plugin.
+- The full suite also passed with `TEMP`/`TMP` set to a directory containing
+  a space, exercising the quoting fix end to end.
+- Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
+  **29 checks**: 11 staging install/host checks, 10 OAuth-probe checks, and 8
+  real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
+  registration, the Codex sign-in nav entry and signed-out card, and the quota
+  button beside the model picker after explicitly selecting an `openai-codex`
+  model option). Run on 2026-12-28 with a fresh, non-existent source DSH_HOME,
+  the built-in `--source empty` profile, and a spaced TEMP directory.
+  Command used, with the bundled Node as `$DSH_NODE_EXECUTABLE`:
+
+  ```sh
+  ELECTRON_RUN_AS_NODE=1 DSH_HOME=<isolated-home> \
+    "$DSH_NODE_EXECUTABLE" --expose-internals scripts/stage-verify.mjs \
+    --dsh "$DSH_INSTALL_DIR/lib/bin.js" --source empty --browser \
+    --screenshot assets/screenshot-settings.png --timeout 120000
+  ```
+
+  It first installs the packed `0.2.0-quota.0` tarball into a fresh staging
+  profile. The OAuth probe stops at the relayed authorize URL / device-code
+  prompt and cancels; no token exchange or network request to ChatGPT is made.
+  The screenshot in `assets/screenshot-settings.png` was regenerated from this
+  signed-out, credential-free staging instance. `--screenshot` overwrites the
+  target path (including that tracked asset) and now fails the run if the
+  settings dialog is not open; `--source empty` needs no pre-created profile
+  files, and staging is created only after the source configuration has been
+  validated.
+- The 0.4 Settings UI lives under the account menu; the verifier dismisses the
+  first-run onboarding dialog, opens the account menu, checks the nav and card,
+  then targets an `openai-codex` option (`data-provider-id`), asserts it is
+  selected, and asserts the quota toolbar appears. The staging home is kept
+  only on a failed run or with `--keep`.
+- No live ChatGPT sign-in, live quota fetch, or model inference was exercised.
+  Desktop profile upgrades, publishing this branch or creating a tag remain
+  unperformed; the GitHub install ref in the READMEs points at this branch and
+  only works after the branch is pushed.
+
 ## Linked checkout cold start - 0.1.2-quota.2
 
 DSH **0.3.0-rc.4** resolves an external link's host imports through its declared peers.

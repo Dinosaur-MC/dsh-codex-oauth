@@ -27,8 +27,8 @@ window.__ModuleLoader__.load({
 		}) : target, mod));
 		//#endregion
 		let react = require("react");
-		let _deepseek_ai_dsh_client_ui_primitives = require("@deepseek-ai/dsh-client-ui-primitives");
-		_deepseek_ai_dsh_client_ui_primitives = __toESM(_deepseek_ai_dsh_client_ui_primitives, 1);
+		let _deepseek_ai_dsh_client_ui_primitives_client = require("@deepseek-ai/dsh-client-ui-primitives/client");
+		_deepseek_ai_dsh_client_ui_primitives_client = __toESM(_deepseek_ai_dsh_client_ui_primitives_client, 1);
 		let react_jsx_runtime = require("react/jsx-runtime");
 		//#region src/client/api.ts
 		/** The Remote namespace, which is the host Service key. */
@@ -622,7 +622,7 @@ window.__ModuleLoader__.load({
 								children: t("title")
 							}),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: CodexSignIn_module_css_default.headSpacer }),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: signedIn ? "done" : running ? "ongoing" : "idle" }),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot, { state: signedIn ? "done" : running ? "ongoing" : "idle" }),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 								className: CodexSignIn_module_css_default.hint,
 								children: running ? t("signingIn") : signedIn ? t("signedIn") : t("signedOut")
@@ -705,29 +705,29 @@ window.__ModuleLoader__.load({
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: CodexSignIn_module_css_default.actions,
-						children: [!ready || remote !== "ready" ? null : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						children: [!ready || remote !== "ready" ? null : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 							variant: "outline",
 							size: "sm",
 							disabled: busy,
 							onClick: signOut,
 							children: t("signOut")
-						}) : running ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						}) : running ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 							variant: "outline",
 							size: "sm",
 							disabled: busy,
 							onClick: cancel,
 							children: t("cancel")
-						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 							variant: "primary",
 							size: "sm",
 							disabled: busy || !canSignIn,
-							icon: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconLoadingOutlineRegular, {
+							icon: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconLoadingOutlineRegular, {
 								size: 16,
 								className: CodexSignIn_module_css_default.spin
 							}) : void 0,
 							onClick: start,
 							children: busy ? t("working") : t("signIn")
-						}), !running && !signedIn && ready && remote === "ready" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						}), !running && !signedIn && ready && remote === "ready" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 							variant: "ghost",
 							size: "sm",
 							disabled: busy,
@@ -765,10 +765,10 @@ window.__ModuleLoader__.load({
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 						className: CodexSignIn_module_css_default.actions,
-						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 							variant: "outline",
 							size: "sm",
-							icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCopyOutlineRegular, { size: 16 }),
+							icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconCopyOutlineRegular, { size: 16 }),
 							onClick: () => onCopy("code", notice.code ?? ""),
 							children: copied === "code" ? t("copied") : t("copyCode")
 						})
@@ -787,10 +787,10 @@ window.__ModuleLoader__.load({
 						target: "_blank",
 						rel: "noreferrer",
 						children: t("openPage")
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 						variant: "outline",
 						size: "sm",
-						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconLinkOutlineRegular, { size: 16 }),
+						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconLinkOutlineRegular, { size: 16 }),
 						onClick: () => onCopy("link", notice.url ?? ""),
 						children: copied === "link" ? t("copied") : t("copyLink")
 					})]
@@ -803,7 +803,7 @@ window.__ModuleLoader__.load({
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 					className: CodexSignIn_module_css_default.hint,
 					children: prompt.message
-				}), prompt.options.map((option) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+				}), prompt.options.map((option) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 					variant: "outline",
 					size: "sm",
 					disabled: busy,
@@ -825,13 +825,13 @@ window.__ModuleLoader__.load({
 						event.preventDefault();
 						onSend(answer);
 					},
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
 						type: prompt.kind === "secret" ? "password" : "text",
 						value: answer,
 						placeholder: prompt.placeholder ?? "",
 						"aria-label": prompt.message,
 						onChange: (event) => onAnswerChange(event.target.value)
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 						type: "submit",
 						variant: "outline",
 						size: "sm",
@@ -987,7 +987,7 @@ window.__ModuleLoader__.load({
 			refreshed: "更新于",
 			refresh: "刷新额度",
 			refreshing: "正在刷新…",
-			quotaSignedOut: "请在「设置 → Codex 登录」中登录。",
+			quotaSignedOut: "请在「账号菜单 → 设置 → Codex 登录」中登录。",
 			quotaExpired: "授权已过期。使用 Codex 后刷新额度，或重新登录。",
 			quotaLimited: "查询过于频繁，请稍后刷新。",
 			quotaUnavailable: "暂时无法读取额度，请稍后刷新。",
@@ -1044,7 +1044,7 @@ window.__ModuleLoader__.load({
 			refreshed: "Updated",
 			refresh: "Refresh quota",
 			refreshing: "Refreshing…",
-			quotaSignedOut: "Sign in under Settings → Codex sign-in.",
+			quotaSignedOut: "Sign in under Account menu → Settings → Codex sign-in.",
 			quotaExpired: "Authorization expired. Refresh after using Codex or sign in again.",
 			quotaLimited: "Too many requests. Refresh later.",
 			quotaUnavailable: "Quota unavailable. Refresh later.",
@@ -1121,14 +1121,14 @@ window.__ModuleLoader__.load({
 		* One host-contract fact this file still depends on:
 		*
 		* - The page's module table — not a package this bundle could depend on — is
-		*   where `@deepseek-ai/dsh-client-ui-primitives` comes from (it is one of the
+		*   where `@deepseek-ai/dsh-client-ui-primitives/client` comes from (it is one of the
 		*   platform seed words). The gate below turns a host that renamed one of the
 		*   primitives into a missing card instead of a blank settings dialog.
 		*
 		* ## Why registration does not wait for the Remote namespace
 		*
 		* The first version nested the slot registration inside
-		* `ctx.inject(['remote.codexAuth'], …)`, so nothing was registered until
+		* `ctx.inject(['remote:codexAuth'], …)`, so nothing was registered until
 		* `$mount` had resolved and the namespace service existed. That is one async
 		* step too many in front of the only thing the user can see: if the mount fails
 		* — for any reason, including one this plugin has not anticipated — the plugin
@@ -1164,7 +1164,7 @@ window.__ModuleLoader__.load({
 		*/
 		function apply(ctx) {
 			console.info(`${TAG} client apply`);
-			const missing = missingPrimitives(_deepseek_ai_dsh_client_ui_primitives);
+			const missing = missingPrimitives(_deepseek_ai_dsh_client_ui_primitives_client);
 			if (missing.length > 0) {
 				console.warn(`${TAG} this host's ui-primitives module is missing ${missing.join(", ")}; the Codex sign-in card is disabled rather than allowed to blank the settings dialog`);
 				return;
@@ -1175,7 +1175,8 @@ window.__ModuleLoader__.load({
 			}), "codex-oauth: dictionaries");
 			const lookup = ctx.locale.bind(NS);
 			const t = bindMessages(lookup);
-			const getApi = () => ctx.get(`remote.${NAMESPACE}`);
+			const remoteName = `remote:${NAMESPACE}`;
+			const getApi = () => ctx.get(remoteName);
 			const changes = /* @__PURE__ */ new Set();
 			const onAuthChange = () => changes.forEach((notify) => notify());
 			ctx.effect(() => {
@@ -1211,8 +1212,8 @@ window.__ModuleLoader__.load({
 					onAuthChange
 				})));
 			});
-			ctx.inject([`remote.${NAMESPACE}`], (scoped) => {
-				const read = async () => unwrap(await scoped.get(`remote.${NAMESPACE}`).quota());
+			ctx.inject([remoteName], (scoped) => {
+				const read = async () => unwrap(await scoped.get(remoteName).quota());
 				scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
 					name: TOOLBAR,
 					id: "codex-quota",
