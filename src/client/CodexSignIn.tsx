@@ -1,8 +1,7 @@
 /**
- * The Codex sign-in card, rendered inside the `openai-codex` provider row on
- * the Models settings page.
+ * The Codex sign-in section and its signed-in quota panel.
  *
- * Everything it shows comes from one host call, `status()`, and it renders the
+ * Account facts come from `status()`; `quota()` tests the usage endpoint. The card renders the
  * four states a user can be in: not signed in, signing in (which includes
  * whatever question the flow is currently asking), signed in, and unable to
  * sign in at all. It never holds a credential and never sees a token.
@@ -16,7 +15,7 @@
  *
  * @module dsh-codex-oauth/client/CodexSignIn
  */
-import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Button,
   IconCopyOutlineRegular,
@@ -26,6 +25,8 @@ import {
   StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { NAMESPACE, unwrap, type CodexApi } from './api.ts'
+import { QuotaWindows } from './CodexQuotaButton.tsx'
+import { useQuota, type QuotaStore } from './quotaStore.ts'
 import type { MessageKey } from './locales.ts'
 import type { AttemptView, CodexStatus } from '../wire.ts'
 import styles from './CodexSignIn.module.css'
@@ -44,7 +45,7 @@ export interface CodexSignInProps {
    * becomes invisible — or freezing `undefined` forever.
    */
   readonly getApi: () => CodexApi | undefined
-  readonly onAuthChange: () => void
+  readonly store: QuotaStore
   readonly t: (key: MessageKey) => string
 }
 
@@ -75,7 +76,7 @@ function phaseOf(status: CodexStatus | null): AttemptView['phase'] {
  * @param props - the mounted Remote namespace and the bound dictionary.
  * @returns the card.
  */
-export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): ReactElement {
+export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElement {
   const [remote, setRemote] = useState<RemotePhase>('connecting')
   const [status, setStatus] = useState<CodexStatus | null>(null)
   const [flash, setFlash] = useState<Flash | null>(null)
@@ -145,10 +146,10 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
   const phase = phaseOf(status)
   const signedIn = status?.signedIn
   const previous = useRef(signedIn)
-  useEffect(() => {
-    if (previous.current !== undefined && previous.current !== signedIn) onAuthChange()
+  useLayoutEffect(() => {
+    if (previous.current !== undefined && previous.current !== signedIn) store.authChanged(Boolean(signedIn))
     previous.current = signedIn
-  }, [signedIn, onAuthChange])
+  }, [signedIn, store])
 
   // Follow one running attempt. The attempt itself lives on the host, so a
   // re-render, a closed panel or a reloaded page never loses it.
@@ -330,7 +331,7 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
 
       <div className={styles.actions}>
         {!ready || remote !== 'ready' ? null : signedIn
-          ? <Button variant="outline" size="sm" disabled={busy} onClick={signOut}>{t('signOut')}</Button>
+          ? <SignedInActions store={store} t={t} signingOut={busy} signOut={signOut} />
           : running
             ? <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{t('cancel')}</Button>
             : (
@@ -350,6 +351,34 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
       </div>
     </div>
   )
+}
+
+function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProps, 'store' | 't'> & {
+  signingOut: boolean
+  signOut: () => void
+}) {
+  const { ready, error, busy, refresh } = useQuota(store)
+  return <div className={styles.signedIn}>
+    <div className={styles.actions}>
+      <Button variant="outline" size="sm" disabled={busy || signingOut} onClick={refresh}>{t('testConnection')}</Button>
+      <Button variant="outline" size="sm" disabled={signingOut} onClick={signOut}>{t('signOut')}</Button>
+      <span className={styles.notice}>{t('testHint')}</span>
+    </div>
+    <section className={styles.quota} aria-label={t('quota')}>
+      <div className={styles.quotaHead}>
+        <strong>{t('quota')}</strong>
+        <span role="status" className={busy ? styles.notice : error ? styles.error : styles.done}>
+          {busy ? t('testing') : error ? t(error) : ready && <>
+            {t('quotaConnected')}<span className={styles.notice}> · {t('refreshed')} {new Date(ready.checkedAt).toLocaleTimeString()}</span>
+          </>}
+        </span>
+      </div>
+      {busy && <progress aria-label={t('testing')} />}
+      {ready && <div className={styles.windows}>
+        <QuotaWindows windows={ready.windows} t={t} />
+      </div>}
+    </section>
+  </div>
 }
 
 /** The body of a running attempt: what the flow last said, and what it asks. */

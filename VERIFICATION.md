@@ -1,5 +1,16 @@
 # VERIFICATION
 
+## Settings quota and connection test - 0.1.2-quota.3
+
+The settings page and composer share one quota request and refresh timer. The ring
+prefers the five-hour window by duration, falling back to the lowest remaining
+percentage if that window is missing. The connection test queries usage only.
+
+`tests/render.test.mjs` checks both views, stale styles on reload, retry after
+errors, sign-out during a request, and reauthentication. All automated account
+and quota responses are simulated. The redacted settings image is user-provided,
+not evidence of a model request.
+
 ## Linked checkout cold start - 0.1.2-quota.2
 
 DSH **0.3.0-rc.4** resolves an external link's host imports through its declared peers.

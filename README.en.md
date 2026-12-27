@@ -2,7 +2,7 @@
 
 Based on [callqh/dsh-codex-oauth v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18) by Liuqh233, under the original [MIT license](LICENSE). Maintained independently by [zc1378273677-create](https://github.com/zc1378273677-create). Not endorsed by upstream, OpenAI or DeepSeek.
 
-**Fork changes:** remaining quota beside the model picker, per-window reset countdowns, refresh controls and stale quota cleanup on sign-out. OAuth and KEYLESS routing are unchanged. See [Security](SECURITY.md) for the new host request. Quota tests use simulated responses; live account verification is pending. The original sign-in screenshot and integration results below are from upstream.
+**Fork changes:** quota in settings and beside the model picker, a connection test, reset countdowns, manual refresh and stale quota cleanup on sign-out. OAuth and KEYLESS routing are unchanged. See [Security](SECURITY.md) for the host request. The signed-out screenshot and earlier integration results are from upstream.
 
 **Sign in to OpenAI Codex from DeepSeek Harness with your ChatGPT Plus/Pro subscription.**
 
@@ -24,7 +24,7 @@ It implements no OAuth, stores no token, and never refreshes a grant.
 In **Plugins → Add plugin**, enter this GitHub spec, confirm the source and enable it:
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 ```
 
 Upstream and this fork share a package name. If an older copy is installed, check its source before removing it in Plugin Manager and installing this build. **Do not sign out to upgrade**: signing out deletes the stored grant.
@@ -41,16 +41,17 @@ Press the button and pick a login method: **Browser login** (default — the pag
 opens in a new tab, the callback lands on `127.0.0.1:1455`) or **Device code**
 for when the browser is on another machine.
 
-Signed in, the card shows a masked account, your plan and the token's expiry,
-and it flips there without a page refresh. Sign out deletes the credential.
+After sign-in, the page shows your masked account, plan, sign-in expiry and remaining quota for each window. **Test connection** requests fresh quota and shows the result and update time. It checks the quota endpoint only, not model inference. **Sign out** deletes the credential.
+
+![Connection test and remaining 5-hour and 7-day quota, with account details redacted and background removed](assets/settings-quota.webp)
 
 ### Remaining quota
 
 ![Desktop screenshot: the ring to the left of the model name shows 36% remaining](assets/codex-quota.webp)
 
-Select `openai-codex` to see the **lowest remaining percentage** across the reported windows beside the model picker. This is not conversation context usage. Click the ring to see each window (for example, 5 hours and 7 days), its reset countdown, the last update time and a refresh button.
+Select `openai-codex` to see the **5-hour quota remaining** beside the model picker. If the 5-hour window is missing, the ring shows the lowest remaining percentage across the available windows. Click the ring to see each window (for example, 5 hours and 7 days), its reset countdown, the last update time and a refresh button.
 
-The control queries every five minutes and at reset; countdown ticks are local. Switching providers hides it and stops scheduled requests. It stays hidden until the session reports a provider. The host must supply `conversation.input.right`, `modelSelection.next` and `useDocumentPortal`.
+Settings and the ring share a quota check every five minutes and at reset; countdown ticks are local. Switching providers hides the ring. Scheduled checks stop when neither view is mounted. The ring requires `conversation.input.right`, `modelSelection.next` and `useDocumentPortal`.
 
 `—` means unavailable, not zero. Click for details. If authorization expired, refresh the display after normal Codex use lets pi-ai renew the grant, or sign in again.
 

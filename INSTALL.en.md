@@ -23,7 +23,7 @@ You can also ask a Harness agent to help with installation:
 
 ```text
 Install and set up the DeepSeek Harness plugin at
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2 for the profile I am running,
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3 for the profile I am running,
 then verify it. Read INSTALL.en.md in that repository first.
 
 Ground rules:
@@ -99,17 +99,17 @@ Upstream and the fork share a package name. Check the existing source and versio
 In **Plugins → Add plugin**, enter:
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 ```
 
-Confirm the source, install and enable it, then check for version `0.1.2-quota.2`. Do not edit the Desktop profile manually or substitute an npm package with the same name.
+Confirm the source, install and enable it, then check for version `0.1.2-quota.3`. Do not edit the Desktop profile manually or substitute an npm package with the same name.
 
 ### CLI-managed profiles → `dsh plugin add`
 
 For the CLI-managed `web` profile only:
 
 ```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.2
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 ```
 
 ## 4. Restart
@@ -152,11 +152,11 @@ code and the address to enter it on, with a copy button.
 - **Plan** — your subscription tier.
 - **Sign-in valid until** — the access token's expiry.
 
-Signing out deletes the Codex credential stored in Harness.
+Click **Test connection** to check the quota endpoint and refresh the displayed limits. This does not call a model. Signing out deletes the Codex credential stored in Harness.
 
 ## 7. Use the Codex models
 
-Pick a model with provider `openai-codex` and click the quota ring in the composer. Check the windows and reset countdowns, then refresh once. Switching providers should hide the ring. A dash means unavailable, not zero.
+Pick a model with provider `openai-codex`. Check that the ring prefers the 5-hour quota when available. Click it to inspect the windows and reset countdowns, then refresh once. Switching providers should hide the ring. A dash means unavailable, not zero.
 
 ## Uninstall
 

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FC, type ReactNode } from 'react'
-import type { CodexQuota, QuotaWindow } from '../wire.ts'
+import type { QuotaWindow } from '../wire.ts'
 import type { MessageKey } from './locales.ts'
+import { useQuota, type QuotaStore } from './quotaStore.ts'
 import styles from './CodexQuotaButton.module.css'
 
 type Translate = (key: MessageKey) => string
@@ -14,8 +15,7 @@ export interface ComposerProps {
 }
 
 interface Props {
-  read: () => Promise<CodexQuota>
-  changes: Set<() => void>
+  store: QuotaStore
   t: Translate
 }
 
@@ -24,46 +24,6 @@ export function CodexQuotaButton({ sessionId, useProjection, useDocumentPortal, 
   const codex = useProjection?.('modelSelection', (value) => value?.next?.provider === 'openai-codex')
   const DocumentPortal = useDocumentPortal?.()
   return codex && DocumentPortal ? <Quota key={sessionId} {...props} Portal={DocumentPortal} /> : null
-}
-
-const REFRESH_MS = 5 * 60_000
-
-function useQuota({ read, changes }: Props) {
-  const [quota, setQuota] = useState<CodexQuota>()
-  const [busy, setBusy] = useState(true)
-  const [revision, setRevision] = useState(0)
-  useEffect(() => {
-    let disposed = false
-    let timer: ReturnType<typeof setTimeout>
-    const reload = async () => {
-      setBusy(true)
-      const result = await read().catch(() => ({ state: 'unavailable' } as const))
-      if (disposed) return
-      setQuota(result)
-      setBusy(false)
-      // A past reset from an upstream cache must not trigger a tight retry loop.
-      const now = Date.now()
-      let delay = REFRESH_MS
-      if (result.state === 'ready') {
-        for (const { resetsAt } of result.windows) {
-          if (resetsAt && resetsAt > now) delay = Math.min(delay, resetsAt - now + 500)
-        }
-      }
-      timer = setTimeout(reload, delay)
-    }
-    const invalidate = () => {
-      setQuota(undefined)
-      setRevision((n) => n + 1)
-    }
-    changes.add(invalidate)
-    void reload()
-    return () => {
-      disposed = true
-      changes.delete(invalidate)
-      clearTimeout(timer)
-    }
-  }, [read, changes, revision])
-  return { quota, busy, refresh: () => setRevision((n) => n + 1) }
 }
 
 function windowLabel(window: QuotaWindow, t: Translate) {
@@ -85,7 +45,7 @@ function countdown(at: number | null, now: number, t: Translate) {
   return `${t('resetsIn')} ${days ? `${days}${t('day')} ` : ''}${clock}`
 }
 
-function Windows({ windows, t }: { windows: readonly QuotaWindow[]; t: Translate }) {
+export function QuotaWindows({ windows, t }: { windows: readonly QuotaWindow[]; t: Translate }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -103,25 +63,19 @@ function Windows({ windows, t }: { windows: readonly QuotaWindow[]; t: Translate
   </div>)}</>
 }
 
-const errors = {
-  signedOut: 'quotaSignedOut', expired: 'quotaExpired', limited: 'quotaLimited', unavailable: 'quotaUnavailable',
-} as const
-
 function Quota(props: Props & { Portal: Portal }) {
   const { t, Portal } = props
-  const { quota, busy, refresh } = useQuota(props)
+  const { ready, error, busy, refresh } = useQuota(props.store)
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   // The host portal may attach its children in a later commit than the trigger.
   const [card, setCard] = useState<HTMLDivElement | null>(null)
-  const ready = quota?.state === 'ready' ? quota : null
-  const limiting = ready?.windows.reduce((a, b) => a.remaining <= b.remaining ? a : b)
-  const left = limiting?.remaining ?? null
+  const displayed = ready?.windows.find((w) => w.durationSeconds === 5 * 3600)
+    ?? ready?.windows.reduce((a, b) => a.remaining <= b.remaining ? a : b)
+  const left = displayed?.remaining ?? null
   const label = left !== null ? `${left}%` : busy ? '…' : '—'
-  const status = busy ? t('refreshing') : quota && quota.state !== 'ready' ? t(errors[quota.state]) : ''
-  const detail = ready && limiting
-    ? `${ready.windows.length > 1 ? t('lowest') : ''}${windowLabel(limiting, t)} ${label}`
-    : status
+  const status = busy ? t('refreshing') : error ? t(error) : ''
+  const detail = displayed ? `${windowLabel(displayed, t)} ${label}` : status
   const title = `${t('quota')} · ${detail}`
 
   useLayoutEffect(() => {
@@ -179,10 +133,10 @@ function Quota(props: Props & { Portal: Portal }) {
             {t(busy ? 'refreshing' : 'refresh')}
           </button>
         </div>
-        {ready && <Windows windows={ready.windows} t={t} />}
+        {ready && <QuotaWindows windows={ready.windows} t={t} />}
         <div className={styles.note} role="status">
-          {busy ? <progress aria-label={t('refreshing')} /> : quota?.state === 'ready'
-            ? `${t('refreshed')} ${new Date(quota.checkedAt).toLocaleTimeString()}`
+          {busy ? <progress aria-label={t('refreshing')} /> : ready
+            ? `${t('refreshed')} ${new Date(ready.checkedAt).toLocaleTimeString()}`
             : status}
         </div>
       </div>

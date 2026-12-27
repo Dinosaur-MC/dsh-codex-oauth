@@ -48,8 +48,9 @@ share them in screenshots or paste them into issues, chats or logs.
 `quota()` returns only a state, the check time, and the kind, remaining
 percentage, duration and reset time of each available standard window.
 Neither upstream error text nor raw responses cross the Remote boundary.
-The composer requests this only for `openai-codex`; the display condition
-is not an authorization boundary. The usage endpoint can change independently
+The `openai-codex` composer ring and the signed-in settings page share quota
+updates. **Test connection** refreshes this same endpoint without a model request.
+Display conditions are not authorization boundaries. The usage endpoint can change independently
 of OAuth, and quota failure does not block sign-in or model calls.
 
 ## Display-only JWT decoding
