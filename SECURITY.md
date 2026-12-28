@@ -23,7 +23,16 @@ has a 10-second network timeout. No direct filesystem, environment or subprocess
 One record, in the harness credential store, under the key
 `llm-pi-ai/openai-codex`. Its payload is written by pi-ai. Each quota request
 reads the current grant; an expired grant is not refreshed by this plugin.
-Concurrent reads share only the in-flight request. Sign-out and unload cancel it.
+The host keeps one in-memory quota snapshot shared by all consumers: normal
+reads reuse it for five minutes or until a window reset, concurrent reads share
+one in-flight request, and forced reads are limited to one per 10 seconds. A
+429 response backs off by `Retry-After` (or exponentially from one minute,
+capped at 15 minutes); expired grants cool down for 60 seconds and other
+failures for 15 seconds. The snapshot is not persisted; sign-out and unload
+cancel an in-flight request and clear it. While auto-resume is enabled, Codex
+stream activity was seen in the last 10 seconds, and remaining quota is within
+10 points of a configured threshold, the effective TTL is 60 seconds instead of
+five minutes; the manual-refresh interval and failure/429 cooldowns still apply.
 
 There is no second copy. In particular this plugin does **not** write an API key,
 does not use the `apiKeyEnv` route, and does not touch `~/.codex/auth.json`.
@@ -36,7 +45,8 @@ does not use the `apiKeyEnv` route, and does not touch `~/.codex/auth.json`.
 ready, signedIn, accountId (masked), planType, expiresAt,
 routeConfigured, flowAvailable, flowLabel,
 attempt: { phase, notice: { message, url, code }, prompt, error },
-guard: { enabled, fiveHourThreshold, sevenDayThreshold, paused, reasons, pausedAt, resumeAt, waiting }
+guard: { enabled, fiveHourThreshold, sevenDayThreshold, paused, reasons, pausedAt, resumeAt, waiting },
+quota: CodexQuota | null
 ```
 
 `accountId` is truncated **on the host** (`acct-012…cdef`); values of 16 characters
@@ -46,11 +56,17 @@ return the stored grant or its access and refresh tokens.
 Treat the device code, authorization link and callback URL as sensitive. Do not
 share them in screenshots or paste them into issues, chats or logs.
 
-`quota()` returns only a state, the check time, and the kind, remaining
-percentage, duration and reset time of each available standard window.
-Neither upstream error text nor raw responses cross the Remote boundary.
-The `openai-codex` composer ring and the signed-in settings page share quota
-updates. **Test connection** refreshes this same endpoint without a model request.
+`quota()` returns the shared host snapshot (refreshing it when the five-minute
+TTL or a window reset has expired), and `cachedQuota()` returns that snapshot or
+null without starting a request so the UI can paint cached values first. The
+payload contains only a state, the check time, and the kind, remaining
+percentage, duration and reset time of each available standard window. `refreshQuota()` asks for a forced refresh of the same source
+and is subject to the 10-second minimum interval and shared cooldowns. Neither
+upstream error text nor raw responses cross the Remote boundary. The
+`openai-codex` composer ring and the signed-in settings page read the same
+snapshot, and every committed result is pushed to the auto-resume guard.
+**Test connection** and the quota panel's refresh button call `refreshQuota()`
+without a model request.
 The color switch stores only its on/off state in browser local storage, not
 account details or usage data.
 Display conditions are not authorization boundaries. The usage endpoint can change independently

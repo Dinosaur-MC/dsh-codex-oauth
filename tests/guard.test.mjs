@@ -6,7 +6,10 @@ import { join } from 'node:path'
 import {
   GUARD_DEFAULTS, GUARD_FILE, QuotaGuard, isQuotaExhaustionFailure,
   loadGuardConfig, parseGuardConfig, resetMinutesFromMessage, saveGuardConfig, windowMatches,
+  ACTIVE_TTL_MS, ACTIVITY_WINDOW_MS,
 } from '../lib/guard.js'
+
+const ACTIVITY_WINDOW_EXPECTED_MS = 10_000
 
 const flush = async () => { await new Promise((resolve) => setImmediate(resolve)) }
 
@@ -385,6 +388,103 @@ test('ending a paused iterator before its first next() does not wait or start th
     assert.equal(result.done, true)
     assert.equal(nextCalls, 0)
     assert.equal(guard.view().waiting, 0)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a completed Codex stream refreshes a due quota snapshot', async (t) => {
+  let clock = 2_700_000_000_000
+  t.mock.method(Date, 'now', () => clock)
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(90, 80, clock + 3_600_000, clock + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  try {
+    await guard.refreshNow()
+    assert.equal(reads, 1)
+    const consume = async (text) => {
+      const iterator = guard.wrap({ provider: 'openai-codex' }, () => streamText(text))[Symbol.asyncIterator]()
+      assert.equal((await iterator.next()).value.text, text)
+      assert.equal((await iterator.next()).value.reason.kind, 'stop')
+      assert.equal((await iterator.next()).done, true)
+    }
+    await consume('fresh')
+    await flush()
+    assert.equal(reads, 1)
+    clock += 5 * 60_000 + 1
+    await consume('due')
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('active Codex work near a threshold shortens the quota TTL', async (t) => {
+  assert.equal(ACTIVITY_WINDOW_MS, ACTIVITY_WINDOW_EXPECTED_MS)
+  const start = 2_800_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(30, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 25, sevenDayThreshold: 10 })
+  try {
+    await guard.refreshNow()
+    assert.equal(reads, 1)
+    assert.equal(guard.quotaTtlMs(), 5 * 60_000)
+    const wrapped = guard.wrap({ provider: 'openai-codex' }, () => streamText('work'))
+    const iterator = wrapped[Symbol.asyncIterator]()
+    assert.equal((await iterator.next()).value.text, 'work')
+    assert.equal(guard.quotaTtlMs(), ACTIVE_TTL_MS)
+    t.mock.timers.tick(ACTIVE_TTL_MS - 1)
+    await flush()
+    assert.equal(reads, 1)
+    t.mock.timers.tick(1)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('active Codex work away from thresholds keeps the normal TTL', async (t) => {
+  let clock = 2_900_000_000_000
+  t.mock.method(Date, 'now', () => clock)
+  const guard = new QuotaGuard(async () => quota(80, 90, clock + 3_600_000, clock + 7_200_000), {
+    enabled: true, fiveHourThreshold: 25, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    guard.wrap({ provider: 'openai-codex' }, () => streamText('far'))
+    assert.equal(guard.quotaTtlMs(), 5 * 60_000)
+    clock += ACTIVITY_WINDOW_MS + 1
+    assert.equal(guard.quotaTtlMs(), 5 * 60_000)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('the shortened TTL expires after the activity window or when the guard is disabled', async (t) => {
+  let clock = 2_950_000_000_000
+  t.mock.method(Date, 'now', () => clock)
+  const guard = new QuotaGuard(async () => quota(30, 80, clock + 3_600_000, clock + 7_200_000), {
+    enabled: true, fiveHourThreshold: 25, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    guard.wrap({ provider: 'openai-codex' }, () => streamText('near'))
+    assert.equal(guard.quotaTtlMs(), ACTIVE_TTL_MS)
+    clock += ACTIVITY_WINDOW_MS + 1
+    assert.equal(guard.quotaTtlMs(), 5 * 60_000)
+    guard.wrap({ provider: 'openai-codex' }, () => streamText('near again'))
+    assert.equal(guard.quotaTtlMs(), ACTIVE_TTL_MS)
+    guard.configure({ enabled: false, fiveHourThreshold: 25, sevenDayThreshold: 10 })
+    assert.equal(guard.quotaTtlMs(), 5 * 60_000)
   } finally {
     guard.dispose()
   }

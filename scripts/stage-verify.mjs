@@ -652,6 +652,21 @@ try {
       JSON.stringify(guard),
     )
 
+    // The forced-refresh endpoint must exist on the host before the client can
+    // use it; signed out it answers from the shared source without any network.
+    const forcedQuota = await callRemote(url, session.cookie, 'codexAuth/refreshQuota')
+    check(
+      'codexAuth/refreshQuota answers from the shared quota source',
+      forcedQuota?.ok === true && forcedQuota.value?.state === 'signedOut',
+      JSON.stringify(forcedQuota?.error ?? forcedQuota?.value ?? null),
+    )
+    const cachedQuota = await callRemote(url, session.cookie, 'codexAuth/cachedQuota')
+    check(
+      'codexAuth/cachedQuota answers from the shared snapshot',
+      cachedQuota?.ok === true && cachedQuota.value?.state === 'signedOut',
+      JSON.stringify(cachedQuota?.error ?? cachedQuota?.value ?? null),
+    )
+
     // The one method with an argument: this is what proves the wire field the
     // client declares matches the host method's own parameter name.
     const answered = await callRemote(url, session.cookie, 'codexAuth/answer', { value: 'browser' })

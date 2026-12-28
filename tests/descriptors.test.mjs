@@ -142,6 +142,7 @@ test('the real reflection registry accepts the contribution', async () => {
     assert.notEqual(ctx.typert.remotes.get('codexAuth/status'), undefined)
     assert.notEqual(ctx.typert.remotes.get('codexAuth/answer'), undefined)
     assert.notEqual(ctx.typert.remotes.get('codexAuth/quota'), undefined)
+    assert.notEqual(ctx.typert.remotes.get('codexAuth/cachedQuota'), undefined)
   } finally {
     await ctx.fiber.dispose()
   }
@@ -169,7 +170,7 @@ test('the declared methods match the host service', async () => {
   const contribution = await contributionOf()
   assert.deepEqual(
     contribution.descriptors.map((descriptor) => descriptor.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
   )
   // The one method with an argument: its wire field has to be the host
   // method's own parameter name, which the SRC descriptor derives from the
@@ -178,6 +179,10 @@ test('the declared methods match the host service', async () => {
   assert.deepEqual(answer.parameters.map((parameter) => parameter.wire), ['value'])
   const setGuard = contribution.descriptors.find((descriptor) => descriptor.method === 'setGuard')
   assert.deepEqual(setGuard.parameters.map((parameter) => parameter.wire), ['payload'])
+  const refreshQuota = contribution.descriptors.find((descriptor) => descriptor.method === 'refreshQuota')
+  assert.deepEqual(refreshQuota.parameters, [])
+  const cachedQuota = contribution.descriptors.find((descriptor) => descriptor.method === 'cachedQuota')
+  assert.deepEqual(cachedQuota.parameters, [])
   for (const descriptor of contribution.descriptors) {
     assert.equal(descriptor.namespace, 'codexAuth')
     assert.equal(descriptor.service, 'codexAuth')

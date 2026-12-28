@@ -5,24 +5,55 @@
 .root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  width: min(100%, 640px);
+  min-width: 0;
 }
 
-.head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-}
-
-.title {
+.card {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-primary);
   font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.quotaHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.quotaHead strong {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 600;
   line-height: 22px;
 }
 
-.headSpacer {
-  flex: 1;
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.headMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
 
 .body {
@@ -82,36 +113,7 @@
   flex-wrap: wrap;
 }
 
-.signedIn {
-  display: grid;
-  width: min(100%, 640px);
-  min-width: 0;
-  gap: 16px;
-}
-
-.quota {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md, 8px);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-
-.quotaHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-}
-
-.quota progress {
+.card progress {
   width: 100%;
   height: 5px;
   accent-color: var(--dsw-alias-brand-primary);
@@ -123,80 +125,55 @@
   gap: 14px 24px;
 }
 
-.guard {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-md, 8px);
-  background: var(--dsw-alias-bg-layer-1);
-  color: var(--dsw-alias-label-primary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.guardToggle {
+.settingRow {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 16px;
   min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+}
+
+.settingText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settingTitle {
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.settingRow button {
+  flex: none;
 }
 
 .guardFields {
   display: flex;
-  align-items: flex-end;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 12px;
 }
 
 .guardField {
   display: grid;
   gap: 4px;
+  flex: 1 1 140px;
+  max-width: 180px;
   min-width: 0;
 }
 
 .guardField input {
-  width: 96px;
+  width: 100%;
 }
 
-.colorSetting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--dsw-alias-border-l1);
-  cursor: pointer;
-}
-.colorSetting > span { display: grid; gap: 2px; }
-.colorSetting input {
-  appearance: none;
-  flex: none;
-  box-sizing: border-box;
-  width: 34px;
-  height: 20px;
-  margin: 0;
-  padding: 3px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--dsw-alias-state-idle-primary);
-  cursor: pointer;
-}
-.colorSetting input::before {
-  content: '';
-  display: block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--dsw-alias-bg-layer-1);
-}
-.colorSetting input:checked { background: var(--dsw-alias-brand-primary); }
-.colorSetting input:checked::before { transform: translateX(14px); }
-.colorSetting input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 3px; }
-@media (forced-colors: active) {
-  .colorSetting input { appearance: auto; }
-  .colorSetting input::before { display: none; }
+.fieldLabel {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .device {

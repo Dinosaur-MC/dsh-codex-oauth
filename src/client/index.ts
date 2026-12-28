@@ -99,10 +99,27 @@ export function apply(ctx: ClientContext): void {
   const t = bindMessages(lookup)
   const remoteName = `remote:${NAMESPACE}`
   const getApi = () => ctx.get(remoteName) as CodexApi | undefined
-  const store = createQuotaStore(async () => {
-    const api = getApi()
-    return api ? unwrap(await api.quota()) : { state: 'unavailable' }
-  })
+  // Automatic reads use the host's shared snapshot; the explicit buttons
+  // (test connection, refresh quota) ask for a forced read, which the host
+  // rate-limits. Older hosts without refreshQuota fall back to quota.
+  const store = createQuotaStore(
+    async () => {
+      const api = getApi()
+      return api ? unwrap(await api.quota()) : { state: 'unavailable' }
+    },
+    async () => {
+      const api = getApi()
+      if (!api) return { state: 'unavailable' }
+      const response = typeof api.refreshQuota === 'function' ? await api.refreshQuota() : await api.quota()
+      return unwrap(response)
+    },
+    async () => {
+      const api = getApi()
+      // Older hosts have no cachedQuota endpoint; fall back to a normal read.
+      if (!api || typeof api.cachedQuota !== 'function') return null
+      return unwrap(await api.cachedQuota())
+    },
+  )
 
   ctx.effect(() => {
     let dispose: (() => Promise<void>) | undefined
@@ -148,7 +165,7 @@ export function apply(ctx: ClientContext): void {
     }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, store, t })))
     scoped.slots.inject(DOCK, () => scoped.slots.register({
       name: DOCK, id: 'codex-oauth-resume', order: 30, locale: NS, label: () => t('guardTitle'),
-    }, () => createElement(GuardBanner, { getApi, t })))
+    }, () => createElement(GuardBanner, { getApi, t, store })))
   })
 }
 

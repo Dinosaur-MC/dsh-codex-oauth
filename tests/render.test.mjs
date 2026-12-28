@@ -78,12 +78,16 @@ function makePrimitives(names) {
     Button: passthrough('button'),
     Input: passthrough('input'),
     StateDot: (props) => React.createElement('span', { 'data-state': props.state }),
-    Switch: ({ checked, onChange, label, disabled }) => React.createElement('button', {
+    Switch: ({ checked, onChange, label, disabled, title, className, autoFocus, describedBy }) => React.createElement('button', {
       type: 'button',
       role: 'switch',
       'aria-checked': String(checked),
       'aria-label': label,
+      'aria-describedby': describedBy,
+      title,
+      className,
       disabled,
+      autoFocus,
       onClick: () => { if (!disabled) onChange(!checked) },
     }),
   }
@@ -431,8 +435,8 @@ test('usage colors sync across views, respect boundaries and survive a refresh i
   }))
   const trigger = toolbar.buttons()[0]
   await toolbar.click(trigger)
-  const toggle = card.container.querySelector('input[role=switch]')
-  assert.equal(toggle.checked, false)
+  const toggle = card.container.querySelector('button[role=switch][aria-label="quotaColors"]')
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
   assert.equal(document.getElementById(toggle.getAttribute('aria-describedby')).textContent, 'quotaColorsHint')
   const check = (primary, secondary) => {
     assert.equal(trigger.dataset.tone, primary)
@@ -457,7 +461,7 @@ test('usage colors sync across views, respect boundaries and survive a refresh i
   await card.update(null)
   await toolbar.update(null)
   const reloaded = await render(await mountCard(api))
-  assert.equal(reloaded.container.querySelector('[role=switch]').checked, true)
+  assert.equal(reloaded.container.querySelector('button[role=switch][aria-label="quotaColors"]').getAttribute('aria-checked'), 'true')
   await reloaded.update(null)
 })
 
@@ -473,7 +477,7 @@ test('blocked local storage defaults to neutral and allows a page-only color swi
   }))
   const row = card.container.querySelector('[data-tone]')
   assert.equal(row.dataset.tone, 'neutral')
-  await card.click(card.container.querySelector('[role=switch]'))
+  await card.click(card.container.querySelector('button[role=switch][aria-label="quotaColors"]'))
   assert.equal(row.dataset.tone, 'low')
   assert.match(card.text(), /colorUnsaved/)
   await card.update(null)
@@ -749,23 +753,23 @@ test('a copy button puts the thing on the clipboard', async () => {
   assert.deepEqual(written, ['ABCD-EFGH'])
 })
 
-test('quota guard controls save the toggle and independent 5h/7d thresholds', async () => {
+test('quota guard controls save the toggle and independent 5h/7d thresholds automatically', async () => {
   const payloads = []
-  const saved = {
-    enabled: true, fiveHourThreshold: 12, sevenDayThreshold: 7,
-    paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1,
-  }
   const api = apiReturning(status())
   api.setGuard = async (payload) => {
-    payloads.push(JSON.parse(payload))
-    return { ok: true, value: status({ guard: saved }) }
+    const next = JSON.parse(payload)
+    payloads.push(next)
+    return { ok: true, value: status({ guard: {
+      ...next,
+      paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1,
+    } }) }
   }
   const view = await render(await mountCard(api))
   assert.match(view.text(), /guardTitle/)
   assert.match(view.text(), /guardHint/)
   assert.match(view.text(), /guardIdle/)
   assert.equal(view.container.querySelector('input[type="checkbox"]'), null)
-  const toggle = view.container.querySelector('button[role="switch"]')
+  const toggle = view.container.querySelector('button[role="switch"][aria-label="guardEnable"]')
   const fiveHour = view.container.querySelector('input[aria-label="guardFiveHour"]')
   const sevenDay = view.container.querySelector('input[aria-label="guardSevenDay"]')
   assert.notEqual(toggle, null)
@@ -777,20 +781,25 @@ test('quota guard controls save the toggle and independent 5h/7d thresholds', as
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
   }
   await act(async () => { toggle.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
-  await act(async () => { setValue(fiveHour, '101') })
-  assert.match(view.text(), /guardInvalid/)
-  const save = view.buttons().find((button) => button.textContent === 'guardSave')
-  assert.equal(save.disabled, true)
-  await act(async () => { setValue(fiveHour, '12') })
-  await act(async () => { setValue(sevenDay, '7') })
-  assert.doesNotMatch(view.text(), /guardInvalid/)
-  await view.click(save)
-  assert.deepEqual(payloads, [{ enabled: true, fiveHourThreshold: 12, sevenDayThreshold: 7 }])
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.deepEqual(payloads, [{ enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0 }])
   assert.match(view.text(), /guardSaved/)
   assert.match(view.text(), /guardPaused/)
   assert.match(view.text(), /guardReasonFiveHour/)
   assert.match(view.text(), /guardReasonSevenDay/)
   assert.match(view.text(), /guardResumeAt/)
+  // Invalid input never saves and disables the switch until both values are valid.
+  await act(async () => { setValue(fiveHour, '101') })
+  assert.match(view.text(), /guardInvalid/)
+  assert.equal(toggle.disabled, true)
+  await act(async () => { setValue(fiveHour, '12') })
+  await act(async () => { setValue(sevenDay, '7') })
+  assert.doesNotMatch(view.text(), /guardInvalid/)
+  assert.equal(toggle.disabled, false)
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 600)) })
+  assert.equal(payloads.length, 2)
+  assert.deepEqual(payloads[1], { enabled: true, fiveHourThreshold: 12, sevenDayThreshold: 7 })
+  assert.equal(view.buttons().find((button) => button.textContent === 'guardSave'), undefined)
 })
 
 test('the conversation banner reports a quota pause and offers cancel/resume actions', async () => {
@@ -865,7 +874,7 @@ test('a select prompt renders as choices rather than a text field', async () => 
   assert.equal(view.container.querySelectorAll('form').length, 0)
   assert.equal(view.container.querySelectorAll('input[type="text"], input[type="password"]').length, 0)
   assert.equal(view.container.querySelectorAll('button[role="switch"]').length, 1)
-  assert.equal(view.container.querySelectorAll('button:not([role="switch"])').length, 4)
+  assert.equal(view.container.querySelectorAll('button:not([role="switch"])').length, 3)
 })
 
 test('choosing a login method answers the flow with that option id', async () => {
@@ -1042,4 +1051,191 @@ test('the section claims one cell and the card is its whole content', async () =
   // Real React does not array-wrap a single child.
   const child = Array.isArray(element.props.children) ? element.props.children[0] : element.props.children
   assert.equal(child.type.name, 'CodexSignIn')
+})
+
+test('automatic reads use quota while an explicit refresh calls refreshQuota', async () => {
+  let automatic = 0
+  let forced = 0
+  const result = (remaining) => ({ ok: true, value: {
+    state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'primary', remaining, durationSeconds: 18000, resetsAt: null },
+    ],
+  } })
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    quota: async () => { automatic += 1; return result(91) },
+    refreshQuota: async () => { forced += 1; return result(84) },
+  }
+  const card = await render(await mountCard(api))
+  assert.equal(automatic, 1)
+  assert.equal(forced, 0)
+  assert.match(card.text(), /remaining 91%/)
+  const button = card.buttons().find((b) => b.textContent === 'testConnection')
+  await card.click(button)
+  assert.equal(automatic, 1)
+  assert.equal(forced, 1)
+  assert.match(card.text(), /quotaConnected.*remaining 84%/)
+  await card.update(null)
+})
+
+test('a cached host snapshot renders immediately without a quota refresh', async () => {
+  let automatic = 0
+  let cached = 0
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    cachedQuota: async () => {
+      cached += 1
+      return { ok: true, value: {
+        state: 'ready', checkedAt: Date.now(), windows: [
+          { kind: 'primary', remaining: 77, durationSeconds: 18000, resetsAt: null },
+        ],
+      } }
+    },
+    quota: async () => {
+      automatic += 1
+      return { ok: true, value: { state: 'unavailable' } }
+    },
+  }
+  const card = await render(await mountCard(api))
+  assert.equal(cached, 1)
+  assert.equal(automatic, 0)
+  assert.match(card.text(), /remaining 77%/)
+  assert.match(card.text(), /quotaConnected/)
+  assert.doesNotMatch(card.text(), /testing/)
+  assert.equal(card.container.querySelectorAll('button[role="switch"]').length, 2)
+  await card.update(null)
+})
+
+test('without a cached snapshot the card waits for the first quota read', async () => {
+  const pending = Promise.withResolvers()
+  let automatic = 0
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    cachedQuota: async () => ({ ok: true, value: null }),
+    quota: async () => { automatic += 1; return pending.promise },
+  }
+  const card = await render(await mountCard(api))
+  assert.equal(automatic, 1)
+  assert.match(card.text(), /testing/)
+  await act(async () => {
+    pending.resolve({ ok: true, value: {
+      state: 'ready', checkedAt: Date.now(), windows: [
+        { kind: 'primary', remaining: 66, durationSeconds: 18000, resetsAt: null },
+      ],
+    } })
+  })
+  assert.match(card.text(), /remaining 66%/)
+  assert.doesNotMatch(card.text(), /testing/)
+  await card.update(null)
+})
+
+test('a stale cached snapshot refreshes quietly in the background', async (t) => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now })
+  const pending = Promise.withResolvers()
+  let automatic = 0
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    cachedQuota: async () => ({ ok: true, value: {
+      state: 'ready', checkedAt: now - 6 * 60_000, windows: [
+        { kind: 'primary', remaining: 55, durationSeconds: 18000, resetsAt: null },
+      ],
+    } }),
+    quota: async () => { automatic += 1; return pending.promise },
+  }
+  const card = await render(await mountCard(api))
+  assert.match(card.text(), /remaining 55%/)
+  assert.equal(automatic, 0)
+  await act(async () => { t.mock.timers.tick(600) })
+  assert.equal(automatic, 1)
+  assert.match(card.text(), /remaining 55%/)
+  assert.doesNotMatch(card.text(), /testing/)
+  await act(async () => {
+    pending.resolve({ ok: true, value: {
+      state: 'ready', checkedAt: Date.now(), windows: [
+        { kind: 'primary', remaining: 88, durationSeconds: 18000, resetsAt: null },
+      ],
+    } })
+  })
+  assert.match(card.text(), /remaining 88%/)
+  await card.update(null)
+})
+
+test('the quota card has its own manual refresh and keeps cached values while it runs', async () => {
+  const pending = Promise.withResolvers()
+  let forced = 0
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    cachedQuota: async () => ({ ok: true, value: {
+      state: 'ready', checkedAt: Date.now(), windows: [
+        { kind: 'primary', remaining: 77, durationSeconds: 18000, resetsAt: null },
+      ],
+    } }),
+    quota: async () => { throw new Error('a cached quota must not trigger an automatic refresh') },
+    refreshQuota: async () => { forced += 1; return pending.promise },
+  }
+  const card = await render(await mountCard(api))
+  const refresh = card.buttons().find((button) => button.textContent === 'refresh')
+  assert.notEqual(refresh, undefined)
+  await card.click(refresh)
+  assert.equal(forced, 1)
+  assert.match(card.text(), /remaining 77%/)
+  assert.equal(refresh.disabled, true)
+  await act(async () => {
+    pending.resolve({ ok: true, value: {
+      state: 'ready', checkedAt: Date.now(), windows: [
+        { kind: 'primary', remaining: 88, durationSeconds: 18000, resetsAt: null },
+      ],
+    } })
+  })
+  assert.match(card.text(), /remaining 88%/)
+  await card.update(null)
+})
+
+test('returning to the window syncs with the shared host source', async (t) => {
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => clock)
+  let automatic = 0
+  const result = (remaining) => ({ ok: true, value: {
+    state: 'ready', checkedAt: clock, windows: [
+      { kind: 'primary', remaining, durationSeconds: 18000, resetsAt: null },
+    ],
+  } })
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    cachedQuota: async () => result(41),
+    quota: async () => { automatic += 1; return result(62) },
+  }
+  const card = await render(await mountCard(api))
+  assert.match(card.text(), /remaining 41%/)
+  assert.equal(automatic, 0)
+  clock += 5 * 60_000 + 1
+  await act(async () => { dom.window.dispatchEvent(new dom.window.Event('focus')) })
+  assert.equal(automatic, 1)
+  assert.match(card.text(), /remaining 62%/)
+  await card.update(null)
+})
+
+test('status polls feed a newer host snapshot into the shared quota store', async () => {
+  const current = status({ signedIn: true })
+  current.quota = { state: 'ready', checkedAt: Date.now(), windows: [
+    { kind: 'primary', remaining: 77, durationSeconds: 18000, resetsAt: null },
+  ] }
+  let automatic = 0
+  const api = {
+    ...apiReturning(current),
+    cachedQuota: async () => ({ ok: true, value: {
+      state: 'ready', checkedAt: Date.now() - 1000, windows: [
+        { kind: 'primary', remaining: 41, durationSeconds: 18000, resetsAt: null },
+      ],
+    } }),
+    quota: async () => {
+      automatic += 1
+      return { ok: true, value: { state: 'unavailable' } }
+    },
+  }
+  const card = await render(await mountCard(api))
+  assert.equal(automatic, 0)
+  assert.match(card.text(), /remaining 77%/)
+  await card.update(null)
 })

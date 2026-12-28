@@ -166,9 +166,14 @@ export class CodexAuthService extends TypertRemoteService {
     super(ctx, SERVICE_KEY)
     this.route = new RouteProbe(() => this.seams.settings)
     this.guard = new QuotaGuard(
-      () => this.usage.read(this.seams.credentials),
+      () => this.readQuota(),
       loadGuardConfig(),
     )
+    // Every committed read from the shared quota source is pushed to the
+    // guard, so a UI/forced refresh updates the gate without another request.
+    ctx.effect(() => this.usage.subscribe((quota) => {
+      this.guard.observeQuota(quota)
+    }), 'codex-oauth: quota updates')
 
     // Every seam arrives through a nested inject, so nothing here gates the
     // plugin's own activation. See the class note.
@@ -258,6 +263,7 @@ export class CodexAuthService extends TypertRemoteService {
       flowLabel: entry === undefined ? null : entry.label,
       attempt: this.attemptView(),
       guard: this.guard.view(),
+      quota: this.usage.snapshot() ?? null,
     }
   }
 
@@ -428,9 +434,42 @@ export class CodexAuthService extends TypertRemoteService {
     return this.status()
   }
 
+  /**
+   * Read through the shared source with the guard's effective TTL. When the
+   * Codex agent has been active near a threshold, that TTL is shorter than
+   * the five-minute default; rate-limit/failure gates are unchanged.
+   * @param options - force bypasses the TTL while keeping the rate gates.
+   * @returns the latest snapshot.
+   */
+  private readQuota(options: { readonly force?: boolean } = {}): Promise<CodexQuota> {
+    return this.usage.read(this.seams.credentials, {
+      ...options,
+      ttlMs: this.guard.quotaTtlMs(),
+    })
+  }
+
   @Remote
   async quota(): Promise<CodexQuota> {
-    return this.usage.read(this.seams.credentials)
+    return this.readQuota()
+  }
+
+  /**
+   * The shared host snapshot, or null when no quota read has completed yet.
+   * Unlike quota() this never starts an upstream request; the UI uses it for
+   * an instant first paint and refreshes only when there is no cache.
+   */
+  @Remote
+  async cachedQuota(): Promise<CodexQuota | null> {
+    return this.usage.snapshot() ?? null
+  }
+
+  /**
+   * Force a fresh quota read from the shared source. The source still enforces
+   * its minimum manual-refresh interval and shared failure/rate-limit cooldowns.
+   */
+  @Remote
+  async refreshQuota(): Promise<CodexQuota> {
+    return this.readQuota({ force: true })
   }
 
   /**

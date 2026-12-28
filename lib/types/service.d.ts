@@ -73,7 +73,26 @@ export declare class CodexAuthService extends TypertRemoteService {
      * anywhere, here or in the browser — so deleting it is the entire sign-out.
      */
     signOut(): Promise<CodexStatus>;
+    /**
+     * Read through the shared source with the guard's effective TTL. When the
+     * Codex agent has been active near a threshold, that TTL is shorter than
+     * the five-minute default; rate-limit/failure gates are unchanged.
+     * @param options - force bypasses the TTL while keeping the rate gates.
+     * @returns the latest snapshot.
+     */
+    private readQuota;
     quota(): Promise<CodexQuota>;
+    /**
+     * The shared host snapshot, or null when no quota read has completed yet.
+     * Unlike quota() this never starts an upstream request; the UI uses it for
+     * an instant first paint and refreshes only when there is no cache.
+     */
+    cachedQuota(): Promise<CodexQuota | null>;
+    /**
+     * Force a fresh quota read from the shared source. The source still enforces
+     * its minimum manual-refresh interval and shared failure/rate-limit cooldowns.
+     */
+    refreshQuota(): Promise<CodexQuota>;
     /**
      * Persist and apply the quota-guard settings.
      * @param payload - JSON with `enabled`, `fiveHourThreshold` and `sevenDayThreshold`.

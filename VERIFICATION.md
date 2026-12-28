@@ -2,7 +2,7 @@
 
 ## DSH 0.4.0-rc.1 migration — `0.2.0-quota.0` (local branch `dsh-0.4.0-rc.1`, unreleased)
 
-Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after two
+Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** and **2026-12-29** after two
 independent review rounds, merging origin/main's `0.1.2-quota.3` settings-quota
 and `0.1.2-quota.5` optional-quota-colors features, and adding auto-resume after
 quota reset (settings card, conversation banner and manual cancel/resume),
@@ -75,16 +75,61 @@ records for DSH 0.2/0.3 and do not describe this build.
   `tests/render.test.mjs` covers its controls and the guard tests cover manual
   resume/cancel waits, polling-resistant hourly/minute re-checks, manual resume
   after an error pause, settings persistence failure and iterator cleanup.
+- Unified the quota source: the host `QuotaReader` keeps one in-memory
+  snapshot shared by the settings page, composer ring and auto-resume guard.
+  Normal reads reuse it for up to five minutes or until a window reset;
+  concurrent and forced reads share one in-flight request; forced refreshes
+  are limited to one per 10 seconds. Rate limiting and failures are gated
+  host-side (429 with `Retry-After` or exponential backoff from one minute,
+  capped at 15 minutes; expired grants 60 seconds; other failures 15 seconds).
+  `quota()` serves the cached snapshot and the new `refreshQuota()` forces a
+  read; committed results are pushed to the guard so UI/manual refreshes
+  re-evaluate and release held requests immediately. The client's automatic
+  timer still calls `quota()` and falls back to it on older hosts without
+  `refreshQuota`; the explicit Test connection and quota-refresh buttons call
+  `refreshQuota()`.
+- Made the settings page reuse the shared snapshot on first paint: the new
+  `cachedQuota()` Remote returns the host cache (or null) without starting a
+  request, automatic refreshes keep existing values visible instead of showing
+  a loading state, and only a cache miss waits for `quota()`. The settings page
+  now uses one card/header/switch style across the account, quota and
+  auto-resume sections; the color and guard switches both use the host
+  `Switch`, and guard settings save automatically (the switch immediately,
+  threshold inputs after a short valid-edit debounce) instead of a separate
+  save button. The quota card also exposes an explicit **Refresh quota** button
+  in its header (kept values stay visible while it runs), the client store
+  re-syncs with the shared host source on window focus/visibility return, the
+  auto-resume guard anchors its next refresh to `checkedAt` and checks an
+  expired snapshot when a Codex stream completes, and all of these remain
+  behind the 10-second manual gate, TTL/reset rules and failure/429 cooldowns.
+- Added an adaptive quota TTL: while the guard is enabled, Codex stream activity
+  was seen in the last 10 seconds (`ACTIVITY_WINDOW_MS`, refreshed on every
+  streamed chunk), and a ready window is within 10 percentage points of its
+  threshold (`NEAR_THRESHOLD_MARGIN`), the
+  effective TTL becomes 60 seconds (`ACTIVE_TTL_MS`) instead of five minutes.
+  The host `QuotaReader.read()` accepts a caller TTL, the service passes the
+  guard's effective TTL to quota/guard reads, and the guard anchors its next
+  refresh to the same TTL and reschedules earlier when activity starts. Far
+  thresholds, idle periods beyond the activity window and a disabled guard keep
+  the five-minute TTL; manual gates and exhaustion/failure cooldowns are
+  unchanged.
 
 **Results**
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **95/95 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **116/116 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference, style-refresh and optional quota-color
-  tests, and the quota auto-resume gate's threshold/error/gate/persistence/UI
-  tests).
+  tests, the quota auto-resume gate's threshold/error/gate/persistence/UI
+  tests, the unified host quota source's cache, forced-refresh interval,
+  reset/TTL expiry, 429 `Retry-After`/exponential backoff, expiry/failure
+  cooldowns, subscriber isolation and guard wake-on-refresh tests, plus the
+  cache-first paint, no-cache wait, quiet background refresh, unified switch,
+  auto-save guard UI, quota-card manual refresh, focus re-sync,
+  completed-stream due-refresh, caller-TTL, adaptive guard TTL and
+  active-near-threshold host integration tests, plus status-poll snapshot sync
+  into the shared UI store).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
@@ -92,13 +137,14 @@ records for DSH 0.2/0.3 and do not describe this build.
 - The full suite also passed with `TEMP`/`TMP` set to a directory containing
   a space, exercising the quoting fix end to end.
 - Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
-  **37 checks**: 17 staging install/host checks, 11 OAuth-probe checks, and 9
+  **39 checks**: 19 staging install/host checks, 11 OAuth-probe checks, and 9
   real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
   registration, the Codex sign-in nav entry and signed-out card with
   auto-resume controls, and the quota button beside the model picker after
-  explicitly selecting an `openai-codex` model option). Run on 2026-12-28 after
-  adding auto-resume after quota reset, with a fresh, non-existent source DSH_HOME, the
-  built-in `--source empty` profile, and a spaced TEMP directory.
+  explicitly selecting an `openai-codex` model option). Run again on 2026-12-29
+  after the cache-first UI, unified settings cards and `cachedQuota` checks,
+  with a fresh, non-existent source DSH_HOME, the built-in `--source empty`
+  profile, and a spaced TEMP directory.
   Command used, with the bundled Node as `$DSH_NODE_EXECUTABLE`:
 
   ```sh

@@ -3,6 +3,12 @@ import type { CodexQuota, GuardConfig, GuardView, QuotaWindow } from './wire.ts'
 export declare const GUARD_FILE = "codex-oauth-guard.json";
 /** Defaults: disabled, both thresholds 0% (error-driven mode). */
 export declare const GUARD_DEFAULTS: GuardConfig;
+/** Shortened quota TTL while Codex work is active and quota is near a threshold. */
+export declare const ACTIVE_TTL_MS = 60000;
+/** How long after the last Codex stream activity the agent still counts as active. */
+export declare const ACTIVITY_WINDOW_MS = 10000;
+/** Remaining-percentage margin that counts as "near" a configured threshold. */
+export declare const NEAR_THRESHOLD_MARGIN = 10;
 /**
  * Validate one guard-config payload, as sent over Remote or read from disk.
  * @param value - the candidate object.
@@ -66,6 +72,8 @@ export declare class QuotaGuard {
     private refreshing;
     private disposed;
     private overridePause;
+    /** Last observed Codex stream activity; drives the shorter near-threshold TTL. */
+    private lastCodexActivityAt;
     /**
      * @param readQuota - reads the latest quota snapshot (the service's shared QuotaReader).
      * @param config - persisted settings; loaded from DSH_HOME when omitted.
@@ -78,6 +86,15 @@ export declare class QuotaGuard {
      * @param next - validated settings.
      */
     configure(next: GuardConfig): void;
+    /**
+     * The effective cache TTL for quota reads. It stays at the five-minute default
+     * unless the guard is enabled, Codex work was seen recently, and the latest
+     * ready snapshot is within NEAR_THRESHOLD_MARGIN percentage points of a
+     * configured threshold; then it shrinks to ACTIVE_TTL_MS.
+     * @param now - clock override for tests.
+     * @returns the TTL in milliseconds.
+     */
+    quotaTtlMs(now?: number): number;
     /** The wire view of settings and current pause state. */
     view(): GuardView;
     /** Whether a request must wait right now. */
@@ -110,7 +127,29 @@ export declare class QuotaGuard {
     /** Release timers and waiters; pending LLM requests fail open. */
     dispose(): void;
     private evaluate;
+    /**
+     * A completed Codex stream is a good moment to check an expired snapshot:
+     * the shared host source serves its cache inside the adaptive TTL, so this
+     * adds no upstream read until the TTL or a window reset has passed.
+     */
+    private refreshIfDue;
+    /**
+     * Record Codex stream activity. The first event of an active period shortens
+     * the next refresh when the quota is near a threshold; per-chunk calls only
+     * keep the activity window fresh without re-arming the timer each token.
+     */
+    private noteActivity;
+    /** Next normal refresh point for a ready snapshot under the effective TTL. */
+    private nextRefreshFor;
     private refresh;
+    /**
+     * Apply a snapshot committed by the shared host quota source. Every consumer
+     * reads the same snapshot, so a UI refresh that observes recovery also
+     * releases requests held here without waiting for the guard's own timer.
+     * @param quota - the committed snapshot from the shared source.
+     */
+    observeQuota(quota: CodexQuota): void;
+    private applyQuota;
     private schedule;
     private clearTimer;
     private tick;

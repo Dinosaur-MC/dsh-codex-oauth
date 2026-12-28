@@ -166,6 +166,8 @@ export const CONTRIBUTION: RemoteContribution = Object.freeze({
     unary('cancel'),
     unary('signOut'),
     unary('quota'),
+    unary('cachedQuota'),
+    unary('refreshQuota'),
     // `payload` is `setGuard`'s parameter name on the host (a JSON string).
     unary('setGuard', ['payload']),
     unary('resumeGuard'),
@@ -181,6 +183,8 @@ export interface CodexApi {
   cancel(): Promise<RemoteResponse<AttemptView>>
   signOut(): Promise<RemoteResponse<CodexStatus>>
   quota(): Promise<RemoteResponse<CodexQuota>>
+  cachedQuota(): Promise<RemoteResponse<CodexQuota | null>>
+  refreshQuota(): Promise<RemoteResponse<CodexQuota>>
   setGuard(payload: string): Promise<RemoteResponse<CodexStatus>>
   resumeGuard(): Promise<RemoteResponse<CodexStatus>>
   cancelGuardWaiting(): Promise<RemoteResponse<CodexStatus>>

@@ -8,7 +8,8 @@ import { useEffect, useState, type ReactElement } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { unwrap, type CodexApi } from './api.ts'
 import type { MessageKey } from './locales.ts'
-import type { GuardView } from '../wire.ts'
+import type { CodexQuota, GuardView } from '../wire.ts'
+import type { QuotaStore } from './quotaStore.ts'
 import styles from './GuardBanner.module.css'
 
 const POLL_ACTIVE_MS = 2000
@@ -17,9 +18,10 @@ const POLL_IDLE_MS = 5000
 export interface GuardBannerProps {
   readonly getApi: () => CodexApi | undefined
   readonly t: (key: MessageKey) => string
+  readonly store: QuotaStore
 }
 
-export function GuardBanner({ getApi, t }: GuardBannerProps): ReactElement | null {
+export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElement | null {
   const [guard, setGuard] = useState<GuardView | null>(null)
   const [busy, setBusy] = useState<'cancel' | 'resume' | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -36,6 +38,7 @@ export function GuardBanner({ getApi, t }: GuardBannerProps): ReactElement | nul
           try {
             const next = unwrap(await api.status())
             if (!disposed) {
+              store.sync((next as { quota?: CodexQuota | null }).quota)
               const nextGuard = (next as { guard?: GuardView }).guard ?? null
               setGuard(nextGuard)
               setFailure(null)
@@ -53,7 +56,7 @@ export function GuardBanner({ getApi, t }: GuardBannerProps): ReactElement | nul
       disposed = true
       clearTimeout(timer)
     }
-  }, [getApi])
+  }, [getApi, store])
 
   const act = async (action: 'cancel' | 'resume'): Promise<void> => {
     const api = getApi()

@@ -6,6 +6,33 @@ import type { CodexQuota, QuotaWindow } from './wire.ts'
 const USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 const UNAVAILABLE = { state: 'unavailable' } as const
 
+/** How long a successful quota snapshot is reused before the next upstream read. */
+export const QUOTA_TTL_MS = 5 * 60_000
+
+/** Minimum gap between two user-forced upstream reads. */
+export const MIN_FORCE_INTERVAL_MS = 10_000
+
+/** Cooldowns for non-429 failures; all callers share them. */
+export const FAILURE_BACKOFF_MS = 15_000
+export const EXPIRED_BACKOFF_MS = 60_000
+
+/** 429 without Retry-After starts at one minute and backs off exponentially. */
+export const RATE_LIMIT_BASE_MS = 60_000
+export const MAX_BACKOFF_MS = 15 * 60_000
+const REQUEST_TIMEOUT_MS = 10_000
+
+export interface QuotaReadOptions {
+  /** User-initiated refresh: bypass the TTL but keep the rate-limit gate. */
+  readonly force?: boolean
+  /** Effective cache TTL for this read; defaults to QUOTA_TTL_MS. */
+  readonly ttlMs?: number | undefined
+}
+
+interface AttemptOutcome {
+  readonly quota: CodexQuota
+  readonly retryAfterMs?: number | undefined
+}
+
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -35,33 +62,137 @@ export function parseQuota(data: unknown, checkedAt: number): CodexQuota {
   return windows.length ? { state: 'ready', windows, checkedAt } : UNAVAILABLE
 }
 
-/** One host request shared by concurrent composers. No persistent grant or quota cache. */
+/** Parse Retry-After as delta-seconds or an HTTP date, bounded to the backoff ceiling. */
+function retryAfterMs(response: Response, now: number): number | undefined {
+  let raw: string | null = null
+  try {
+    raw = response.headers.get('retry-after')
+  } catch {
+    raw = null
+  }
+  if (raw === null || raw.trim() === '') return undefined
+  const numeric = Number(raw)
+  if (Number.isFinite(numeric) && numeric > 0) return Math.min(MAX_BACKOFF_MS, numeric * 1000)
+  const date = Date.parse(raw)
+  if (Number.isFinite(date)) {
+    const delay = date - now
+    if (delay > 0) return Math.min(MAX_BACKOFF_MS, delay)
+  }
+  return undefined
+}
+
+/**
+ * The single host-side quota source.
+ *
+ * It caches the latest snapshot, coalesces concurrent reads into one upstream
+ * request, serves cache hits to every consumer (auto-resume gate, settings,
+ * composer ring), and gates forced/user refreshes with a minimum interval plus
+ * shared 429/expiry/failure cooldowns. No snapshot is persisted.
+ */
 export class QuotaReader {
   private pending: { controller: AbortController; result: Promise<CodexQuota> } | undefined
+  private value: CodexQuota | undefined
+  private lastAttemptAt = 0
+  private retryAt = 0
+  private rateLimitCount = 0
+  private readonly listeners = new Set<(quota: CodexQuota) => void>()
 
+  /** Abort any in-flight read and discard the cached snapshot (sign-out/sign-in/plugin disposal). */
   invalidate(): void {
     this.pending?.controller.abort()
     this.pending = undefined
+    this.value = undefined
+    this.lastAttemptAt = 0
+    this.retryAt = 0
+    this.rateLimitCount = 0
   }
 
-  read(credentials: CredentialProvider | undefined): Promise<CodexQuota> {
+  /** Latest snapshot observed by any consumer, or undefined before the first read. */
+  snapshot(): CodexQuota | undefined {
+    return this.value
+  }
+
+  /** Observe every committed read result (cache hits do not notify again). */
+  subscribe(listener: (quota: CodexQuota) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
+  /**
+   * Read the shared quota snapshot.
+   * @param credentials - the mounted credential seam.
+   * @param options - force bypasses the normal TTL but respects all rate gates.
+   * @returns the latest quota, from cache or a fresh upstream request.
+   */
+  read(credentials: CredentialProvider | undefined, options: QuotaReadOptions = {}): Promise<CodexQuota> {
     if (!credentials) return Promise.resolve(UNAVAILABLE)
     if (this.pending) return this.pending.result
+    const now = Date.now()
+    const force = options.force === true
+    const ttlMs = typeof options.ttlMs === 'number' && Number.isFinite(options.ttlMs) && options.ttlMs > 0
+      ? options.ttlMs
+      : QUOTA_TTL_MS
+    if (this.retryAt > now) return Promise.resolve(this.value ?? UNAVAILABLE)
+    if (this.value !== undefined) {
+      if (!force && this.isFresh(this.value, now, ttlMs)) return Promise.resolve(this.value)
+      if (force && now - this.lastAttemptAt < MIN_FORCE_INTERVAL_MS) return Promise.resolve(this.value)
+    }
+    this.lastAttemptAt = now
     const controller = new AbortController()
-    const result = this.request(credentials, controller.signal).finally(() => {
-      if (this.pending?.controller === controller) this.pending = undefined
-    })
+    const result = this.request(credentials, controller.signal)
+      .then((outcome) => {
+        if (this.pending?.controller !== controller) return outcome.quota
+        this.commit(outcome, Date.now())
+        return outcome.quota
+      })
+      .finally(() => {
+        if (this.pending?.controller === controller) this.pending = undefined
+      })
     this.pending = { controller, result }
     return result
   }
 
-  private async request(credentials: CredentialProvider, signal: AbortSignal): Promise<CodexQuota> {
+  private isFresh(quota: CodexQuota, now: number, ttlMs: number): boolean {
+    if (quota.state !== 'ready') return false
+    if (now - quota.checkedAt >= ttlMs) return false
+    for (const window of quota.windows) {
+      if (window.resetsAt !== null && window.resetsAt <= now) return false
+    }
+    return true
+  }
+
+  private commit(outcome: AttemptOutcome, now: number): void {
+    const quota = outcome.quota
+    this.value = quota
+    if (quota.state === 'ready') {
+      this.retryAt = 0
+      this.rateLimitCount = 0
+    } else if (quota.state === 'limited') {
+      this.rateLimitCount = Math.min(this.rateLimitCount + 1, 8)
+      const fallback = Math.min(MAX_BACKOFF_MS, RATE_LIMIT_BASE_MS * 2 ** (this.rateLimitCount - 1))
+      const delay = Math.min(MAX_BACKOFF_MS, Math.max(1_000, outcome.retryAfterMs ?? fallback))
+      this.retryAt = now + delay
+    } else if (quota.state === 'expired') {
+      this.retryAt = now + EXPIRED_BACKOFF_MS
+    } else {
+      this.retryAt = now + FAILURE_BACKOFF_MS
+    }
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(quota)
+      } catch {
+        // A consumer failure must not break quota reads or other subscribers.
+      }
+    }
+  }
+
+  private async request(credentials: CredentialProvider, signal: AbortSignal): Promise<AttemptOutcome> {
     try {
       const record = await credentials.readRecord(FLOW_KEY)
-      if (record?.kind !== 'grant' || !object(record.payload)) return { state: 'signedOut' }
+      if (record?.kind !== 'grant' || !object(record.payload)) return { quota: { state: 'signedOut' } }
       const { type, access, accountId, expires } = record.payload
-      if (type !== 'oauth' || typeof access !== 'string' || !access.trim()) return { state: 'signedOut' }
-      if (typeof expires === 'number' && expires <= Date.now()) return { state: 'expired' }
+      if (type !== 'oauth' || typeof access !== 'string' || !access.trim()) return { quota: { state: 'signedOut' } }
+      if (typeof expires === 'number' && expires <= Date.now()) return { quota: { state: 'expired' } }
       signal.throwIfAborted()
       const response = await fetch(USAGE_URL, {
         headers: {
@@ -70,19 +201,24 @@ export class QuotaReader {
           ...(typeof accountId === 'string' && accountId ? { 'ChatGPT-Account-Id': accountId } : {}),
         },
         redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
       })
       if (!response.ok) {
         void response.body?.cancel().catch(() => {})
-        if (response.status === 401) return { state: 'expired' }
-        if (response.status === 429) return { state: 'limited' }
-        return UNAVAILABLE
+        if (response.status === 401) return { quota: { state: 'expired' } }
+        if (response.status === 429) {
+          return {
+            quota: { state: 'limited' },
+            retryAfterMs: retryAfterMs(response, Date.now()),
+          }
+        }
+        return { quota: UNAVAILABLE }
       }
       const data: unknown = await response.json()
-      return signal.aborted ? UNAVAILABLE : parseQuota(data, Date.now())
+      return { quota: signal.aborted ? UNAVAILABLE : parseQuota(data, Date.now()) }
     } catch {
       // Never serialize upstream text, request headers or transport errors to Remote.
-      return UNAVAILABLE
+      return { quota: UNAVAILABLE }
     }
   }
 }

@@ -143,7 +143,7 @@ test('the mounted contribution declares the host methods', async () => {
   face.apply(ctx)
   assert.equal(record.mounted.package, 'dsh-codex-oauth')
   assert.deepEqual(record.mounted.descriptors.map((descriptor) => descriptor.method), [
-    'status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard',
+    'status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard',
     'resumeGuard', 'cancelGuardWaiting',
   ])
   // `answer` is the one method with an argument, and its wire field has to be
@@ -155,7 +155,7 @@ test('the mounted contribution declares the host methods', async () => {
   assert.deepEqual(answer.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['value', 'value', 'json']])
   const setGuard = record.mounted.descriptors.find((descriptor) => descriptor.method === 'setGuard')
   assert.deepEqual(setGuard.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['payload', 'payload', 'json']])
-  for (const method of ['resumeGuard', 'cancelGuardWaiting']) {
+  for (const method of ['cachedQuota', 'refreshQuota', 'resumeGuard', 'cancelGuardWaiting']) {
     const descriptor = record.mounted.descriptors.find((entry) => entry.method === method)
     assert.deepEqual(descriptor.parameters, [])
   }

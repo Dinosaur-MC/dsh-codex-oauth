@@ -155,7 +155,7 @@ code and the address to enter it on, with a copy button.
 - **Plan** — your subscription tier.
 - **Sign-in valid until** — the access token's expiry.
 
-Click **Test connection** to check the quota endpoint and refresh the displayed limits. This does not call a model. Signing out deletes the Codex credential stored in Harness.
+Click **Test connection** to check the quota endpoint and refresh the displayed limits (manual refreshes are at most once every 10 seconds, and rate-limited or failing endpoints serve the cache while backing off). This does not call a model. Signing out deletes the Codex credential stored in Harness.
 
 ### Auto-resume after quota reset
 

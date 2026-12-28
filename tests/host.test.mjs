@@ -156,7 +156,7 @@ test('the service exports exactly the Remote methods the client declares', async
   const { ctx, instance } = await harness()
   assert.deepEqual(
     remoteMethods(instance).map((marker) => marker.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
   )
   assert.equal(instance.typertRemote.serviceKey, 'codexAuth')
   assert.equal(instance.typertRemote.namespace, 'codexAuth')
@@ -197,6 +197,140 @@ test('concurrent quota reads share a request and sign-out aborts it', async (t) 
   assert.equal(fetch.mock.callCount(), 1)
 })
 
+test('quota reads share one cached snapshot and forced refreshes are rate-limited', async (t) => {
+  await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => clock)
+  let calls = 0
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1
+    return Response.json({
+      rate_limit: {
+        primary_window: { used_percent: 10 + calls, limit_window_seconds: 18000, reset_at: Math.floor(clock / 1000) + 3600 },
+      },
+    })
+  })
+  const first = await service.quota()
+  assert.equal(first.state, 'ready')
+  assert.deepEqual(await service.quota(), first)
+  assert.equal(fetch.mock.callCount(), 1)
+  // The UI's explicit refresh is forced but still coalesced inside 10 seconds.
+  assert.deepEqual(await service.refreshQuota(), first)
+  assert.equal(fetch.mock.callCount(), 1)
+  clock += 10_000
+  const forced = await service.refreshQuota()
+  assert.equal(fetch.mock.callCount(), 2)
+  assert.notDeepEqual(forced, first)
+  assert.deepEqual(await service.quota(), forced)
+})
+
+test('cachedQuota exposes the shared snapshot without starting a request', async (t) => {
+  await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  assert.equal(await service.cachedQuota(), null)
+  credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    rate_limit: { primary_window: { used_percent: 10, limit_window_seconds: 18000, reset_at: Math.floor(Date.now() / 1000) + 3600 } },
+  }))
+  const quota = await service.quota()
+  assert.equal(quota.state, 'ready')
+  assert.deepEqual(await service.cachedQuota(), quota)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('an active Codex agent near a threshold shortens the shared quota TTL', async (t) => {
+  await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  const { ctx, service, credentials } = await harness()
+  t.after(async () => {
+    await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+    await ctx.fiber.dispose()
+  })
+  credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => clock)
+  let reads = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    reads += 1
+    return Response.json({
+      rate_limit: {
+        primary_window: { used_percent: 80, limit_window_seconds: 18000, reset_at: Math.floor(clock / 1000) + 3600 },
+      },
+    })
+  })
+  await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 15, sevenDayThreshold: 0 }))
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if (reads >= 1) break
+  }
+  assert.equal(reads, 1)
+  assert.equal((await service.status()).guard.paused, false)
+  // Without Codex activity the five-minute TTL still serves the cache.
+  clock += 55_000
+  assert.equal((await service.quota()).state, 'ready')
+  assert.equal(reads, 1)
+  // A completed Codex stream marks the agent active; near the threshold the
+  // next read sees a 60-second TTL and refreshes the shared source.
+  const wrapped = ctx.waterfall('llm/stream', { provider: 'openai-codex' }, () => (async function* () {
+    yield { type: 'text-delta', index: 0, text: 'hello' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })())
+  const iterator = wrapped[Symbol.asyncIterator]()
+  assert.equal((await iterator.next()).value.text, 'hello')
+  assert.equal((await iterator.next()).value.reason.kind, 'stop')
+  assert.equal((await iterator.next()).done, true)
+  assert.equal(reads, 1)
+  // Activity was just refreshed by the completed stream; 6 seconds later it is
+  // still active, the snapshot is past the 60-second TTL, and a read refreshes.
+  clock += 6_000
+  const refreshed = await service.quota()
+  assert.equal(refreshed.state, 'ready')
+  assert.equal(reads, 2)
+})
+
+test('a forced refresh updates the guard and resumes held requests without its timer', async (t) => {
+  await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
+  let clock = Date.now()
+  t.mock.method(Date, 'now', () => clock)
+  let used = 98
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    rate_limit: {
+      primary_window: { used_percent: used, limit_window_seconds: 18000, reset_at: Math.floor(clock / 1000) + 3600 },
+    },
+  }))
+  await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if ((await service.status()).guard.paused) break
+  }
+  assert.equal((await service.status()).guard.paused, true)
+  let innerCalls = 0
+  const inner = () => {
+    innerCalls += 1
+    return (async function* () {
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })()
+  }
+  const held = ctx.waterfall('llm/stream', { provider: 'openai-codex' }, inner)[Symbol.asyncIterator]().next()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal((await service.status()).guard.waiting, 1)
+  used = 20
+  clock += 11_000
+  const refreshed = await service.refreshQuota()
+  assert.equal(refreshed.windows[0].remaining, 80)
+  const released = await held
+  assert.equal(released.value.reason.kind, 'stop')
+  assert.equal(innerCalls, 1)
+  assert.equal((await service.status()).guard.paused, false)
+  assert.equal((await service.status()).guard.waiting, 0)
+  await service.setGuard(JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+})
 test('status reports the seams as ready once they arrive', async () => {
   const { ctx, service } = await harness()
   const status = await service.status()

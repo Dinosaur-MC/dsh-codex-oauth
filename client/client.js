@@ -83,6 +83,8 @@ window.__ModuleLoader__.load({
 				unary("cancel"),
 				unary("signOut"),
 				unary("quota"),
+				unary("cachedQuota"),
+				unary("refreshQuota"),
 				unary("setGuard", ["payload"]),
 				unary("resumeGuard"),
 				unary("cancelGuardWaiting")
@@ -116,8 +118,14 @@ window.__ModuleLoader__.load({
 				return false;
 			}
 		}
-		/** One request and one refresh timer for the settings page and all visible rings. */
-		function createQuotaStore(read) {
+		/**
+		* One request and one refresh timer for the settings page and all visible rings.
+		* @param read - automatic reads from the host's shared source.
+		* @param readFresh - explicit user refreshes (forced on the host).
+		* @param readCache - the host's cached snapshot, or null/undefined when there is
+		*   no cache or the host predates the cache endpoint.
+		*/
+		function createQuotaStore(read, readFresh = read, readCache) {
 			const listeners = /* @__PURE__ */ new Set();
 			let snapshot = { busy: false };
 			let colors = readColors();
@@ -147,37 +155,108 @@ window.__ModuleLoader__.load({
 				}
 				publish(snapshot);
 			}
-			async function refresh() {
-				if (snapshot.busy || !listeners.size) return;
+			function schedule(quota) {
 				clearTimeout(timer);
-				const pending = {
-					quota: snapshot.quota,
-					busy: true
-				};
-				publish(pending);
-				const quota = await read().catch(() => ({ state: "unavailable" }));
-				if (snapshot !== pending) return;
 				const now = Date.now();
 				let delay = REFRESH_MS;
 				if (quota.state === "ready") {
-					for (const { resetsAt } of quota.windows) if (resetsAt && resetsAt > now) delay = Math.min(delay, resetsAt - now + 500);
+					const age = Math.max(0, now - quota.checkedAt);
+					delay = Math.min(delay, Math.max(0, REFRESH_MS - age));
+					for (const { resetsAt } of quota.windows) if (resetsAt !== null && resetsAt > now) delay = Math.min(delay, resetsAt - now + 500);
 				}
-				timer = setTimeout(refresh, delay);
+				timer = setTimeout(() => {
+					refresh();
+				}, Math.max(500, delay));
+			}
+			async function refresh(force = false) {
+				if (snapshot.busy || !listeners.size) return;
+				clearTimeout(timer);
+				const loading = force || snapshot.quota === void 0;
+				const pending = {
+					quota: snapshot.quota,
+					busy: loading
+				};
+				publish(pending);
+				const quota = await (force ? readFresh() : read()).catch(() => ({ state: "unavailable" }));
+				if (snapshot !== pending || !listeners.size) return;
+				schedule(quota);
 				publish({
 					quota,
 					busy: false
 				});
 			}
+			/** Whether an incoming snapshot is newer than the one already displayed. */
+			function isNewer(candidate, current) {
+				if (current === void 0) return true;
+				if (candidate.state === "ready" && current.state === "ready") return candidate.checkedAt > current.checkedAt;
+				if (candidate.state === "ready") return true;
+				if (current.state === "ready") return false;
+				return false;
+			}
+			async function start() {
+				if (readCache) {
+					let cached;
+					try {
+						cached = await readCache();
+					} catch {
+						cached = void 0;
+					}
+					if (!listeners.size) return;
+					if (cached !== null && cached !== void 0) {
+						const current = snapshot.quota;
+						const chosen = current !== void 0 && !isNewer(cached, current) ? current : cached;
+						schedule(chosen);
+						publish({
+							quota: chosen,
+							busy: false
+						});
+						return;
+					}
+				}
+				if (!listeners.size) return;
+				if (snapshot.quota !== void 0) {
+					refresh();
+					return;
+				}
+				await refresh();
+			}
+			function wake() {
+				if (!listeners.size || snapshot.busy) return;
+				if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+				refresh();
+			}
 			function subscribe(notify) {
 				listeners.add(notify);
-				if (listeners.size === 1) refresh();
+				if (listeners.size === 1) {
+					if (typeof window !== "undefined") window.addEventListener("focus", wake);
+					if (typeof document !== "undefined") document.addEventListener("visibilitychange", wake);
+					start();
+				}
 				return () => {
 					listeners.delete(notify);
 					if (!listeners.size) {
+						if (typeof window !== "undefined") window.removeEventListener("focus", wake);
+						if (typeof document !== "undefined") document.removeEventListener("visibilitychange", wake);
 						clearTimeout(timer);
-						publish({ busy: false });
+						publish({
+							quota: snapshot.quota,
+							busy: false
+						});
 					}
 				};
+			}
+			/** Adopt a newer snapshot carried by a status poll; never starts a request. */
+			function sync(quota) {
+				if (quota === null || quota === void 0 || snapshot.busy) return;
+				const current = snapshot.quota;
+				if (current !== void 0 && current.state === quota.state) {
+					if (current.state !== "ready" || quota.state !== "ready" || quota.checkedAt <= current.checkedAt) return;
+				}
+				if (listeners.size) schedule(quota);
+				publish({
+					quota,
+					busy: false
+				});
 			}
 			function authChanged(signedIn) {
 				clearTimeout(timer);
@@ -195,6 +274,7 @@ window.__ModuleLoader__.load({
 				subscribe,
 				getSnapshot: () => view,
 				refresh,
+				sync,
 				authChanged,
 				setColors
 			};
@@ -208,7 +288,7 @@ window.__ModuleLoader__.load({
 				colors,
 				unsaved,
 				setColors: store.setColors,
-				refresh: store.refresh
+				refresh: () => store.refresh(true)
 			};
 		}
 		//#endregion
@@ -417,7 +497,7 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0codex-css:src/client/CodexSignIn.module.css.mjs
-		const css$1 = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_signedIn{gap:16px;width:min(100%,640px);min-width:0;display:grid}.NEjy1a_quota{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;display:flex}.NEjy1a_quota progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_guard{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_guardToggle{align-items:center;gap:8px;min-width:0;display:flex}.NEjy1a_guardFields{flex-wrap:wrap;align-items:flex-end;gap:12px;display:flex}.NEjy1a_guardField{gap:4px;min-width:0;display:grid}.NEjy1a_guardField input{width:96px}.NEjy1a_colorSetting{border-top:1px solid var(--dsw-alias-border-l1);cursor:pointer;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;display:flex}.NEjy1a_colorSetting>span{gap:2px;display:grid}.NEjy1a_colorSetting input{-webkit-appearance:none;appearance:none;box-sizing:border-box;background:var(--dsw-alias-state-idle-primary);cursor:pointer;border:0;border-radius:12px;flex:none;width:34px;height:20px;margin:0;padding:3px}.NEjy1a_colorSetting input:before{content:\"\";background:var(--dsw-alias-bg-layer-1);border-radius:50%;width:14px;height:14px;display:block}.NEjy1a_colorSetting input:checked{background:var(--dsw-alias-brand-primary)}.NEjy1a_colorSetting input:checked:before{transform:translate(14px)}.NEjy1a_colorSetting input:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:3px}@media (forced-colors:active){.NEjy1a_colorSetting input{-webkit-appearance:auto;appearance:auto}.NEjy1a_colorSetting input:before{display:none}}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
+		const css$1 = ".NEjy1a_root{flex-direction:column;gap:12px;width:min(100%,640px);min-width:0;display:flex}.NEjy1a_card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;min-width:0;display:flex}.NEjy1a_quotaHead strong{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:22px}.NEjy1a_status{align-items:center;gap:6px;min-width:0;display:inline-flex}.NEjy1a_headMeta{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;min-width:0;display:flex}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_card progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_settingRow{border-top:1px solid var(--dsw-alias-border-l1);justify-content:space-between;align-items:center;gap:16px;min-width:0;padding-top:12px;display:flex}.NEjy1a_settingText{gap:2px;min-width:0;display:grid}.NEjy1a_settingTitle{color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}.NEjy1a_settingRow button{flex:none}.NEjy1a_guardFields{flex-wrap:wrap;align-items:flex-start;gap:12px;display:flex}.NEjy1a_guardField{flex:140px;gap:4px;min-width:0;max-width:180px;display:grid}.NEjy1a_guardField input{width:100%}.NEjy1a_fieldLabel{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
 		const tagId$1 = "dsh-codex-oauth/CodexSignIn.module.css";
 		if (typeof document !== "undefined") {
 			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
@@ -433,31 +513,30 @@ window.__ModuleLoader__.load({
 			"actions": "NEjy1a_actions",
 			"answerRow": "NEjy1a_answerRow",
 			"body": "NEjy1a_body",
+			"card": "NEjy1a_card",
 			"choice": "NEjy1a_choice",
 			"choiceHint": "NEjy1a_choiceHint",
 			"choices": "NEjy1a_choices",
 			"code": "NEjy1a_code",
-			"colorSetting": "NEjy1a_colorSetting",
 			"device": "NEjy1a_device",
 			"done": "NEjy1a_done",
 			"error": "NEjy1a_error",
-			"guard": "NEjy1a_guard",
+			"fieldLabel": "NEjy1a_fieldLabel",
 			"guardField": "NEjy1a_guardField",
 			"guardFields": "NEjy1a_guardFields",
-			"guardToggle": "NEjy1a_guardToggle",
-			"head": "NEjy1a_head",
-			"headSpacer": "NEjy1a_headSpacer",
+			"headMeta": "NEjy1a_headMeta",
 			"hint": "NEjy1a_hint",
 			"label": "NEjy1a_label",
 			"link": "NEjy1a_link",
 			"notice": "NEjy1a_notice",
-			"quota": "NEjy1a_quota",
 			"quotaHead": "NEjy1a_quotaHead",
 			"root": "NEjy1a_root",
 			"row": "NEjy1a_row",
-			"signedIn": "NEjy1a_signedIn",
+			"settingRow": "NEjy1a_settingRow",
+			"settingText": "NEjy1a_settingText",
+			"settingTitle": "NEjy1a_settingTitle",
 			"spin": "NEjy1a_spin",
-			"title": "NEjy1a_title",
+			"status": "NEjy1a_status",
 			"value": "NEjy1a_value",
 			"windows": "NEjy1a_windows"
 		};
@@ -531,7 +610,10 @@ window.__ModuleLoader__.load({
 				if (mounted.current) setRemote("ready");
 				try {
 					const next = unwrap(await api.status());
-					if (mounted.current) setStatus(next);
+					if (mounted.current) {
+						setStatus(next);
+						store.sync(next.quota ?? null);
+					}
 					return next;
 				} catch (error) {
 					if (mounted.current) setFlash({
@@ -540,7 +622,7 @@ window.__ModuleLoader__.load({
 					});
 					return null;
 				}
-			}, [getApi]);
+			}, [getApi, store]);
 			(0, react.useEffect)(() => {
 				if (remote !== "connecting") return void 0;
 				let cancelled = false;
@@ -622,7 +704,10 @@ window.__ModuleLoader__.load({
 					const api = getApi();
 					if (api !== void 0) try {
 						const next = unwrap(await api.status());
-						if (!cancelled && mounted.current) setStatus(next);
+						if (!cancelled && mounted.current) {
+							setStatus(next);
+							store.sync(next.quota ?? null);
+						}
 					} catch {}
 					if (!cancelled) timer = setTimeout(() => {
 						tick();
@@ -640,22 +725,24 @@ window.__ModuleLoader__.load({
 				guardEnabled,
 				getApi
 			]);
-			/** Run one host action, surfacing whatever it says. */
+			/** Run one host action, surfacing whatever it says; resolves whether it succeeded. */
 			const run = (0, react.useCallback)(async (action) => {
 				const api = getApi();
 				if (api === void 0) {
 					setRemote("missing");
-					return;
+					return false;
 				}
 				setBusy(true);
 				setFlash(null);
 				try {
 					await action(api);
+					return true;
 				} catch (error) {
 					setFlash({
 						tone: "error",
 						text: messageOf(error)
 					});
+					return false;
 				} finally {
 					if (mounted.current) setBusy(false);
 				}
@@ -697,15 +784,13 @@ window.__ModuleLoader__.load({
 					setFlash(null);
 				});
 			};
-			const saveGuard = (next) => {
-				run(async (api) => {
-					setStatus(unwrap(await api.setGuard(JSON.stringify(next))));
-					setFlash({
-						tone: "done",
-						text: t("guardSaved")
-					});
+			const saveGuard = (next) => run(async (api) => {
+				setStatus(unwrap(await api.setGuard(JSON.stringify(next))));
+				setFlash({
+					tone: "done",
+					text: t("guardSaved")
 				});
-			};
+			});
 			/** Copy one string, marking which control did it for the acknowledgement. */
 			const copy = (0, react.useCallback)((what, value) => {
 				navigator.clipboard?.writeText(value).then(() => {
@@ -745,128 +830,134 @@ window.__ModuleLoader__.load({
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: CodexSignIn_module_css_default.root,
 				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: CodexSignIn_module_css_default.head,
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+						className: CodexSignIn_module_css_default.card,
+						"aria-label": t("title"),
 						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: CodexSignIn_module_css_default.title,
-								children: t("title")
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: CodexSignIn_module_css_default.quotaHead,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("title") }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+									className: CodexSignIn_module_css_default.status,
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot, { state: signedIn ? "done" : running ? "ongoing" : "idle" }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: CodexSignIn_module_css_default.hint,
+										children: running ? t("signingIn") : signedIn ? t("signedIn") : t("signedOut")
+									})]
+								})]
 							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { className: CodexSignIn_module_css_default.headSpacer }),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot, { state: signedIn ? "done" : running ? "ongoing" : "idle" }),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								className: CodexSignIn_module_css_default.hint,
-								children: running ? t("signingIn") : signedIn ? t("signedIn") : t("signedOut")
-							})
-						]
-					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: CodexSignIn_module_css_default.body,
-						children: [
-							remote === "missing" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: CodexSignIn_module_css_default.error,
-								children: t("namespaceMissing")
-							}) : status === null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: CodexSignIn_module_css_default.hint,
-								children: remote === "connecting" ? t("connecting") : t("checking")
-							}) : !ready ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: CodexSignIn_module_css_default.error,
-								children: t("seamsMissing")
-							}) : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
-								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-									className: CodexSignIn_module_css_default.row,
-									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: CodexSignIn_module_css_default.label,
-										children: t("account")
-									}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: CodexSignIn_module_css_default.value,
-										children: status.accountId ?? t("unknown")
-									})]
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-									className: CodexSignIn_module_css_default.row,
-									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: CodexSignIn_module_css_default.label,
-										children: t("plan")
-									}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: CodexSignIn_module_css_default.value,
-										children: planLabel(status.planType, t)
-									})]
-								}),
-								/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-									className: CodexSignIn_module_css_default.row,
-									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: CodexSignIn_module_css_default.label,
-										children: t("expires")
-									}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-										className: CodexSignIn_module_css_default.value,
-										children: timeLabel(status.expiresAt, t)
-									})]
-								})
-							] }) : running && attempt !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AttemptBody, {
-								attempt,
-								t,
-								onCopy: copy,
-								copied,
-								answer,
-								onAnswerChange: setAnswer,
-								onSend: send,
-								busy
-							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: CodexSignIn_module_css_default.hint,
-								children: status.flowAvailable ? t("signInHint") : t("flowMissing")
-							}),
-							status !== null && status.routeConfigured === false ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: CodexSignIn_module_css_default.error,
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: CodexSignIn_module_css_default.body,
 								children: [
-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("routeMissingTitle") }),
-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("br", {}),
-									t("routeMissing")
+									remote === "missing" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: CodexSignIn_module_css_default.error,
+										children: t("namespaceMissing")
+									}) : status === null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: CodexSignIn_module_css_default.hint,
+										children: remote === "connecting" ? t("connecting") : t("checking")
+									}) : !ready ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: CodexSignIn_module_css_default.error,
+										children: t("seamsMissing")
+									}) : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+											className: CodexSignIn_module_css_default.row,
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: CodexSignIn_module_css_default.label,
+												children: t("account")
+											}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: CodexSignIn_module_css_default.value,
+												children: status.accountId ?? t("unknown")
+											})]
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+											className: CodexSignIn_module_css_default.row,
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: CodexSignIn_module_css_default.label,
+												children: t("plan")
+											}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: CodexSignIn_module_css_default.value,
+												children: planLabel(status.planType, t)
+											})]
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+											className: CodexSignIn_module_css_default.row,
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: CodexSignIn_module_css_default.label,
+												children: t("expires")
+											}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: CodexSignIn_module_css_default.value,
+												children: timeLabel(status.expiresAt, t)
+											})]
+										})
+									] }) : running && attempt !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AttemptBody, {
+										attempt,
+										t,
+										onCopy: copy,
+										copied,
+										answer,
+										onAnswerChange: setAnswer,
+										onSend: send,
+										busy
+									}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: CodexSignIn_module_css_default.hint,
+										children: status.flowAvailable ? t("signInHint") : t("flowMissing")
+									}),
+									status !== null && status.routeConfigured === false ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: CodexSignIn_module_css_default.error,
+										children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("routeMissingTitle") }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("br", {}),
+											t("routeMissing")
+										]
+									}) : null,
+									phase === "failed" && attempt?.error != null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: CodexSignIn_module_css_default.error,
+										children: `${t("failed")}：${attempt.error}`
+									}) : null,
+									flash === null ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: flash.tone === "error" ? CodexSignIn_module_css_default.error : flash.tone === "done" ? CodexSignIn_module_css_default.done : CodexSignIn_module_css_default.notice,
+										children: flash.text
+									})
 								]
-							}) : null,
-							phase === "failed" && attempt?.error != null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: CodexSignIn_module_css_default.error,
-								children: `${t("failed")}：${attempt.error}`
-							}) : null,
-							flash === null ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								className: flash.tone === "error" ? CodexSignIn_module_css_default.error : flash.tone === "done" ? CodexSignIn_module_css_default.done : CodexSignIn_module_css_default.notice,
-								children: flash.text
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: CodexSignIn_module_css_default.actions,
+								children: [!ready || remote !== "ready" ? null : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+									variant: "outline",
+									size: "sm",
+									disabled: busy,
+									onClick: signOut,
+									children: t("signOut")
+								}) : running ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+									variant: "outline",
+									size: "sm",
+									disabled: busy,
+									onClick: cancel,
+									children: t("cancel")
+								}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+									variant: "primary",
+									size: "sm",
+									disabled: busy || !canSignIn,
+									icon: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconLoadingOutlineRegular, {
+										size: 16,
+										className: CodexSignIn_module_css_default.spin
+									}) : void 0,
+									onClick: start,
+									children: busy ? t("working") : t("signIn")
+								}), !running && !signedIn && ready && remote === "ready" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+									variant: "ghost",
+									size: "sm",
+									disabled: busy,
+									onClick: () => {
+										reload();
+									},
+									children: t("retry")
+								}) : null]
 							})
 						]
 					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: CodexSignIn_module_css_default.actions,
-						children: [!ready || remote !== "ready" ? null : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SignedInActions, {
-							store,
-							t,
-							signingOut: busy,
-							signOut
-						}) : running ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-							variant: "outline",
-							size: "sm",
-							disabled: busy,
-							onClick: cancel,
-							children: t("cancel")
-						}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-							variant: "primary",
-							size: "sm",
-							disabled: busy || !canSignIn,
-							icon: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconLoadingOutlineRegular, {
-								size: 16,
-								className: CodexSignIn_module_css_default.spin
-							}) : void 0,
-							onClick: start,
-							children: busy ? t("working") : t("signIn")
-						}), !running && !signedIn && ready && remote === "ready" ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-							variant: "ghost",
-							size: "sm",
-							disabled: busy,
-							onClick: () => {
-								reload();
-							},
-							children: t("retry")
-						}) : null]
-					}),
+					ready && remote === "ready" && signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SignedInQuota, {
+						store,
+						t
+					}) : null,
 					ready && remote === "ready" && status !== null && status.guard !== void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(GuardPanel, {
 						guard: status.guard,
 						busy,
@@ -876,8 +967,7 @@ window.__ModuleLoader__.load({
 				]
 			});
 		}
-		function GuardPanel({ guard, busy, onSave, t }) {
-			const persisted = guard;
+		function GuardPanel({ guard: persisted, busy, onSave, t }) {
 			const [enabled, setEnabled] = (0, react.useState)(persisted.enabled);
 			const [fiveHour, setFiveHour] = (0, react.useState)(String(persisted.fiveHourThreshold));
 			const [sevenDay, setSevenDay] = (0, react.useState)(String(persisted.sevenDayThreshold));
@@ -899,17 +989,46 @@ window.__ModuleLoader__.load({
 			const seven = parse(sevenDay);
 			const valid = five !== null && seven !== null;
 			const dirty = enabled !== persisted.enabled || five !== persisted.fiveHourThreshold || seven !== persisted.sevenDayThreshold;
-			const submit = () => {
-				if (!valid || busy || !dirty) return;
-				onSave({
-					enabled,
+			const persist = async (next) => {
+				if (!await onSave(next)) {
+					setEnabled(persisted.enabled);
+					setFiveHour(String(persisted.fiveHourThreshold));
+					setSevenDay(String(persisted.sevenDayThreshold));
+				}
+			};
+			(0, react.useEffect)(() => {
+				if (busy || !valid || !dirty) return void 0;
+				const timer = setTimeout(() => {
+					persist({
+						enabled,
+						fiveHourThreshold: five,
+						sevenDayThreshold: seven
+					});
+				}, 500);
+				return () => clearTimeout(timer);
+			}, [
+				busy,
+				valid,
+				dirty,
+				enabled,
+				five,
+				seven,
+				persisted.enabled,
+				persisted.fiveHourThreshold,
+				persisted.sevenDayThreshold
+			]);
+			const toggle = (next) => {
+				if (busy || !valid || five === null || seven === null) return;
+				setEnabled(next);
+				persist({
+					enabled: next,
 					fiveHourThreshold: five,
 					sevenDayThreshold: seven
 				});
 			};
 			const reasons = persisted.reasons.map((reason) => t(reason === "fiveHour" ? "guardReasonFiveHour" : reason === "sevenDay" ? "guardReasonSevenDay" : "guardReasonQuotaError"));
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-				className: CodexSignIn_module_css_default.guard,
+				className: CodexSignIn_module_css_default.card,
 				"aria-label": t("guardTitle"),
 				children: [
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -921,103 +1040,76 @@ window.__ModuleLoader__.load({
 						})]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: CodexSignIn_module_css_default.guardToggle,
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
+						className: CodexSignIn_module_css_default.settingRow,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: CodexSignIn_module_css_default.settingText,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: CodexSignIn_module_css_default.settingTitle,
+								children: t("guardEnable")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: CodexSignIn_module_css_default.hint,
+								children: t("guardHint")
+							})]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
 							checked: enabled,
 							label: t("guardEnable"),
-							disabled: busy,
-							onChange: (next) => setEnabled(next)
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t("guardEnable") })]
+							disabled: busy || !valid,
+							onChange: toggle
+						})]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: CodexSignIn_module_css_default.guardFields,
-						children: [
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-								className: CodexSignIn_module_css_default.guardField,
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-									className: CodexSignIn_module_css_default.label,
-									children: t("guardFiveHour")
-								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
-									type: "number",
-									min: 0,
-									max: 100,
-									step: 1,
-									value: fiveHour,
-									disabled: busy,
-									"aria-label": t("guardFiveHour"),
-									onChange: (event) => setFiveHour(event.target.value)
-								})]
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-								className: CodexSignIn_module_css_default.guardField,
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-									className: CodexSignIn_module_css_default.label,
-									children: t("guardSevenDay")
-								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
-									type: "number",
-									min: 0,
-									max: 100,
-									step: 1,
-									value: sevenDay,
-									disabled: busy,
-									"aria-label": t("guardSevenDay"),
-									onChange: (event) => setSevenDay(event.target.value)
-								})]
-							}),
-							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-								variant: "primary",
-								size: "sm",
-								disabled: busy || !valid || !dirty,
-								onClick: submit,
-								children: busy ? t("working") : t("guardSave")
-							})
-						]
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+							className: CodexSignIn_module_css_default.guardField,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: CodexSignIn_module_css_default.fieldLabel,
+								children: t("guardFiveHour")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
+								type: "number",
+								min: 0,
+								max: 100,
+								step: 1,
+								value: fiveHour,
+								disabled: busy,
+								"aria-label": t("guardFiveHour"),
+								onChange: (event) => setFiveHour(event.target.value)
+							})]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+							className: CodexSignIn_module_css_default.guardField,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: CodexSignIn_module_css_default.fieldLabel,
+								children: t("guardSevenDay")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
+								type: "number",
+								min: 0,
+								max: 100,
+								step: 1,
+								value: sevenDay,
+								disabled: busy,
+								"aria-label": t("guardSevenDay"),
+								onChange: (event) => setSevenDay(event.target.value)
+							})]
+						})]
 					}),
 					!valid ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 						className: CodexSignIn_module_css_default.error,
 						children: t("guardInvalid")
-					}) : null,
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-						className: CodexSignIn_module_css_default.hint,
-						children: t("guardHint")
-					})
+					}) : null
 				]
 			});
 		}
-		function SignedInActions({ store, t, signingOut, signOut }) {
+		function SignedInQuota({ store, t }) {
 			const { ready, error, busy, refresh, colors, unsaved, setColors } = useQuota(store);
 			const colorHint = (0, react.useId)();
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: CodexSignIn_module_css_default.signedIn,
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: CodexSignIn_module_css_default.actions,
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-							variant: "outline",
-							size: "sm",
-							disabled: busy || signingOut,
-							onClick: refresh,
-							children: t("testConnection")
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-							variant: "outline",
-							size: "sm",
-							disabled: signingOut,
-							onClick: signOut,
-							children: t("signOut")
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: CodexSignIn_module_css_default.notice,
-							children: t("testHint")
-						})
-					]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-					className: CodexSignIn_module_css_default.quota,
-					"aria-label": t("quota"),
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							className: CodexSignIn_module_css_default.quotaHead,
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("quota") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: CodexSignIn_module_css_default.card,
+				"aria-label": t("quota"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CodexSignIn_module_css_default.quotaHead,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("quota") }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: CodexSignIn_module_css_default.headMeta,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 								role: "status",
 								className: busy ? CodexSignIn_module_css_default.notice : error ? CodexSignIn_module_css_default.error : CodexSignIn_module_css_default.done,
 								children: busy ? t("testing") : error ? t(error) : ready && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [t("quotaConnected"), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
@@ -1029,39 +1121,66 @@ window.__ModuleLoader__.load({
 										new Date(ready.checkedAt).toLocaleTimeString()
 									]
 								})] })
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+								variant: "ghost",
+								size: "sm",
+								disabled: busy,
+								icon: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconLoadingOutlineRegular, {
+									size: 14,
+									className: CodexSignIn_module_css_default.spin
+								}) : void 0,
+								onClick: refresh,
+								children: busy ? t("refreshing") : t("refresh")
 							})]
-						}),
-						busy && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("progress", { "aria-label": t("testing") }),
-						ready && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							className: CodexSignIn_module_css_default.windows,
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaWindows, {
-								windows: ready.windows,
-								t,
-								colors
-							})
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
-							className: CodexSignIn_module_css_default.colorSetting,
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [t("quotaColors"), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								id: colorHint,
-								className: CodexSignIn_module_css_default.notice,
-								children: t("quotaColorsHint")
-							})] }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
-								type: "checkbox",
-								role: "switch",
-								"aria-label": t("quotaColors"),
-								"aria-describedby": colorHint,
-								checked: colors,
-								onChange: (event) => setColors(event.currentTarget.checked)
-							})]
-						}),
-						unsaved && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							role: "status",
-							className: CodexSignIn_module_css_default.notice,
-							children: t("colorUnsaved")
+						})]
+					}),
+					busy && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("progress", { "aria-label": t("testing") }),
+					ready && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: CodexSignIn_module_css_default.windows,
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaWindows, {
+							windows: ready.windows,
+							t,
+							colors
 						})
-					]
-				})]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CodexSignIn_module_css_default.settingRow,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: CodexSignIn_module_css_default.settingText,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: CodexSignIn_module_css_default.settingTitle,
+								children: t("quotaColors")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								id: colorHint,
+								className: CodexSignIn_module_css_default.hint,
+								children: t("quotaColorsHint")
+							})]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
+							checked: colors,
+							label: t("quotaColors"),
+							describedBy: colorHint,
+							onChange: (next) => setColors(next)
+						})]
+					}),
+					unsaved && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						role: "status",
+						className: CodexSignIn_module_css_default.notice,
+						children: t("colorUnsaved")
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CodexSignIn_module_css_default.actions,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+							variant: "outline",
+							size: "sm",
+							disabled: busy,
+							onClick: refresh,
+							children: t("testConnection")
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: CodexSignIn_module_css_default.hint,
+							children: t("testHint")
+						})]
+					})
+				]
 			});
 		}
 		/** The body of a running attempt: what the flow last said, and what it asks. */
@@ -1252,7 +1371,7 @@ window.__ModuleLoader__.load({
 		*/
 		const POLL_ACTIVE_MS = 2e3;
 		const POLL_IDLE_MS = 5e3;
-		function GuardBanner({ getApi, t }) {
+		function GuardBanner({ getApi, t, store }) {
 			const [guard, setGuard] = (0, react.useState)(null);
 			const [busy, setBusy] = (0, react.useState)(null);
 			const [failure, setFailure] = (0, react.useState)(null);
@@ -1266,6 +1385,7 @@ window.__ModuleLoader__.load({
 						if (api !== void 0) try {
 							const next = unwrap(await api.status());
 							if (!disposed) {
+								store.sync(next.quota);
 								const nextGuard = next.guard ?? null;
 								setGuard(nextGuard);
 								setFailure(null);
@@ -1282,7 +1402,7 @@ window.__ModuleLoader__.load({
 					disposed = true;
 					clearTimeout(timer);
 				};
-			}, [getApi]);
+			}, [getApi, store]);
 			const act = async (action) => {
 				const api = getApi();
 				if (api === void 0 || busy !== null) return;
@@ -1685,6 +1805,14 @@ window.__ModuleLoader__.load({
 			const store = createQuotaStore(async () => {
 				const api = getApi();
 				return api ? unwrap(await api.quota()) : { state: "unavailable" };
+			}, async () => {
+				const api = getApi();
+				if (!api) return { state: "unavailable" };
+				return unwrap(typeof api.refreshQuota === "function" ? await api.refreshQuota() : await api.quota());
+			}, async () => {
+				const api = getApi();
+				if (!api || typeof api.cachedQuota !== "function") return null;
+				return unwrap(await api.cachedQuota());
 			});
 			ctx.effect(() => {
 				let dispose;
@@ -1739,7 +1867,8 @@ window.__ModuleLoader__.load({
 					label: () => t("guardTitle")
 				}, () => (0, react.createElement)(GuardBanner, {
 					getApi,
-					t
+					t,
+					store
 				})));
 			});
 		}

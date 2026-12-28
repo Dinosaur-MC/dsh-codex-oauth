@@ -113,13 +113,16 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
     if (mounted.current) setRemote('ready')
     try {
       const next = unwrap(await api.status())
-      if (mounted.current) setStatus(next)
+      if (mounted.current) {
+        setStatus(next)
+        store.sync(next.quota ?? null)
+      }
       return next
     } catch (error) {
       if (mounted.current) setFlash({ tone: 'error', text: messageOf(error) })
       return null
     }
-  }, [getApi])
+  }, [getApi, store])
 
   // Wait for the namespace, then give up loudly. A card that says "connecting"
   // forever would be the same silence this state exists to remove.
@@ -195,7 +198,10 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
       if (api !== undefined) {
         try {
           const next = unwrap(await api.status())
-          if (!cancelled && mounted.current) setStatus(next)
+          if (!cancelled && mounted.current) {
+            setStatus(next)
+            store.sync(next.quota ?? null)
+          }
         } catch {
           // A transient poll failure leaves the last known guard state visible.
         }
@@ -209,19 +215,21 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
     }
   }, [remote, guardEnabled, getApi])
 
-  /** Run one host action, surfacing whatever it says. */
-  const run = useCallback(async (action: (api: CodexApi) => Promise<unknown>): Promise<void> => {
+  /** Run one host action, surfacing whatever it says; resolves whether it succeeded. */
+  const run = useCallback(async (action: (api: CodexApi) => Promise<unknown>): Promise<boolean> => {
     const api = getApi()
     if (api === undefined) {
       setRemote('missing')
-      return
+      return false
     }
     setBusy(true)
     setFlash(null)
     try {
       await action(api)
+      return true
     } catch (error) {
       setFlash({ tone: 'error', text: messageOf(error) })
+      return false
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -267,12 +275,10 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
     })
   }
 
-  const saveGuard = (next: GuardConfig): void => {
-    void run(async (api) => {
-      setStatus(unwrap(await api.setGuard(JSON.stringify(next))))
-      setFlash({ tone: 'done', text: t('guardSaved') })
-    })
-  }
+  const saveGuard = (next: GuardConfig): Promise<boolean> => run(async (api) => {
+    setStatus(unwrap(await api.setGuard(JSON.stringify(next))))
+    setFlash({ tone: 'done', text: t('guardSaved') })
+  })
 
   /** Copy one string, marking which control did it for the acknowledgement. */
   const copy = useCallback((what: string, value: string): void => {
@@ -320,84 +326,89 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
 
   return (
     <div className={styles.root}>
-      <div className={styles.head}>
-        <span className={styles.title}>{t('title')}</span>
-        <span className={styles.headSpacer} />
-        <StateDot state={signedIn ? 'done' : running ? 'ongoing' : 'idle'} />
-        <span className={styles.hint}>
-          {running ? t('signingIn') : signedIn ? t('signedIn') : t('signedOut')}
-        </span>
-      </div>
+      <section className={styles.card} aria-label={t('title')}>
+        <div className={styles.quotaHead}>
+          <strong>{t('title')}</strong>
+          <span className={styles.status}>
+            <StateDot state={signedIn ? 'done' : running ? 'ongoing' : 'idle'} />
+            <span className={styles.hint}>
+              {running ? t('signingIn') : signedIn ? t('signedIn') : t('signedOut')}
+            </span>
+          </span>
+        </div>
 
-      <div className={styles.body}>
-        {remote === 'missing'
-          ? <div className={styles.error}>{t('namespaceMissing')}</div>
-          : status === null
-            ? <div className={styles.hint}>{remote === 'connecting' ? t('connecting') : t('checking')}</div>
-            : !ready
-            ? <div className={styles.error}>{t('seamsMissing')}</div>
-            : signedIn
-              ? (
-                  <>
-                    <div className={styles.row}>
-                      <span className={styles.label}>{t('account')}</span>
-                      <span className={styles.value}>{status.accountId ?? t('unknown')}</span>
-                    </div>
-                    <div className={styles.row}>
-                      <span className={styles.label}>{t('plan')}</span>
-                      <span className={styles.value}>{planLabel(status.planType, t)}</span>
-                    </div>
-                    <div className={styles.row}>
-                      <span className={styles.label}>{t('expires')}</span>
-                      <span className={styles.value}>{timeLabel(status.expiresAt, t)}</span>
-                    </div>
-                  </>
-                )
-              : running && attempt !== null
-                ? <AttemptBody attempt={attempt} t={t} onCopy={copy} copied={copied} answer={answer} onAnswerChange={setAnswer} onSend={send} busy={busy} />
-                : <div className={styles.hint}>{status.flowAvailable ? t('signInHint') : t('flowMissing')}</div>}
+        <div className={styles.body}>
+          {remote === 'missing'
+            ? <div className={styles.error}>{t('namespaceMissing')}</div>
+            : status === null
+              ? <div className={styles.hint}>{remote === 'connecting' ? t('connecting') : t('checking')}</div>
+              : !ready
+              ? <div className={styles.error}>{t('seamsMissing')}</div>
+              : signedIn
+                ? (
+                    <>
+                      <div className={styles.row}>
+                        <span className={styles.label}>{t('account')}</span>
+                        <span className={styles.value}>{status.accountId ?? t('unknown')}</span>
+                      </div>
+                      <div className={styles.row}>
+                        <span className={styles.label}>{t('plan')}</span>
+                        <span className={styles.value}>{planLabel(status.planType, t)}</span>
+                      </div>
+                      <div className={styles.row}>
+                        <span className={styles.label}>{t('expires')}</span>
+                        <span className={styles.value}>{timeLabel(status.expiresAt, t)}</span>
+                      </div>
+                    </>
+                  )
+                : running && attempt !== null
+                  ? <AttemptBody attempt={attempt} t={t} onCopy={copy} copied={copied} answer={answer} onAnswerChange={setAnswer} onSend={send} busy={busy} />
+                  : <div className={styles.hint}>{status.flowAvailable ? t('signInHint') : t('flowMissing')}</div>}
 
-        {status !== null && status.routeConfigured === false
-          ? (
-              <div className={styles.error}>
-                <strong>{t('routeMissingTitle')}</strong>
-                <br />
-                {t('routeMissing')}
-              </div>
-            )
-          : null}
+          {status !== null && status.routeConfigured === false
+            ? (
+                <div className={styles.error}>
+                  <strong>{t('routeMissingTitle')}</strong>
+                  <br />
+                  {t('routeMissing')}
+                </div>
+              )
+            : null}
 
-        {phase === 'failed' && attempt?.error != null
-          ? <div className={styles.error}>{`${t('failed')}：${attempt.error}`}</div>
-          : null}
+          {phase === 'failed' && attempt?.error != null
+            ? <div className={styles.error}>{`${t('failed')}：${attempt.error}`}</div>
+            : null}
 
-        {flash === null
-          ? null
-          : <div className={flash.tone === 'error'
-            ? styles.error
-            : flash.tone === 'done' ? styles.done : styles.notice}>{flash.text}</div>}
-      </div>
+          {flash === null
+            ? null
+            : <div className={flash.tone === 'error'
+              ? styles.error
+              : flash.tone === 'done' ? styles.done : styles.notice}>{flash.text}</div>}
+        </div>
 
-      <div className={styles.actions}>
-        {!ready || remote !== 'ready' ? null : signedIn
-          ? <SignedInActions store={store} t={t} signingOut={busy} signOut={signOut} />
-          : running
-            ? <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{t('cancel')}</Button>
-            : (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={busy || !canSignIn}
-                  icon={busy ? <IconLoadingOutlineRegular size={16} className={styles.spin} /> : undefined}
-                  onClick={start}
-                >
-                  {busy ? t('working') : t('signIn')}
-                </Button>
-              )}
-        {!running && !signedIn && ready && remote === 'ready'
-          ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void reload() }}>{t('retry')}</Button>
-          : null}
-      </div>
+        <div className={styles.actions}>
+          {!ready || remote !== 'ready' ? null : signedIn
+            ? <Button variant="outline" size="sm" disabled={busy} onClick={signOut}>{t('signOut')}</Button>
+            : running
+              ? <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>{t('cancel')}</Button>
+              : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busy || !canSignIn}
+                    icon={busy ? <IconLoadingOutlineRegular size={16} className={styles.spin} /> : undefined}
+                    onClick={start}
+                  >
+                    {busy ? t('working') : t('signIn')}
+                  </Button>
+                )}
+          {!running && !signedIn && ready && remote === 'ready'
+            ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void reload() }}>{t('retry')}</Button>
+            : null}
+        </div>
+      </section>
+
+      {ready && remote === 'ready' && signedIn ? <SignedInQuota store={store} t={t} /> : null}
 
       {ready && remote === 'ready' && status !== null && status.guard !== undefined
         ? <GuardPanel guard={status.guard} busy={busy} onSave={saveGuard} t={t} />
@@ -406,13 +417,12 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
   )
 }
 
-function GuardPanel({ guard, busy, onSave, t }: {
+function GuardPanel({ guard: persisted, busy, onSave, t }: {
   guard: GuardView
   busy: boolean
-  onSave: (next: GuardConfig) => void
+  onSave: (next: GuardConfig) => Promise<boolean>
   t: (key: MessageKey) => string
 }): ReactElement {
-  const persisted = guard
   const [enabled, setEnabled] = useState(persisted.enabled)
   const [fiveHour, setFiveHour] = useState(String(persisted.fiveHourThreshold))
   const [sevenDay, setSevenDay] = useState(String(persisted.sevenDayThreshold))
@@ -434,16 +444,34 @@ function GuardPanel({ guard, busy, onSave, t }: {
   const dirty = enabled !== persisted.enabled
     || five !== persisted.fiveHourThreshold
     || seven !== persisted.sevenDayThreshold
-  const submit = (): void => {
-    if (!valid || busy || !dirty) return
-    onSave({ enabled, fiveHourThreshold: five, sevenDayThreshold: seven })
+  // Match the color switch: changes apply automatically. The switch saves
+  // immediately; numeric edits settle briefly and then save when valid.
+  const persist = async (next: GuardConfig): Promise<void> => {
+    const ok = await onSave(next)
+    if (!ok) {
+      setEnabled(persisted.enabled)
+      setFiveHour(String(persisted.fiveHourThreshold))
+      setSevenDay(String(persisted.sevenDayThreshold))
+    }
+  }
+  useEffect(() => {
+    if (busy || !valid || !dirty) return undefined
+    const timer = setTimeout(() => {
+      void persist({ enabled, fiveHourThreshold: five, sevenDayThreshold: seven })
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [busy, valid, dirty, enabled, five, seven, persisted.enabled, persisted.fiveHourThreshold, persisted.sevenDayThreshold])
+  const toggle = (next: boolean): void => {
+    if (busy || !valid || five === null || seven === null) return
+    setEnabled(next)
+    void persist({ enabled: next, fiveHourThreshold: five, sevenDayThreshold: seven })
   }
   const reasons = persisted.reasons.map((reason) => t(
     reason === 'fiveHour' ? 'guardReasonFiveHour'
       : reason === 'sevenDay' ? 'guardReasonSevenDay'
         : 'guardReasonQuotaError',
   ))
-  return <section className={styles.guard} aria-label={t('guardTitle')}>
+  return <section className={styles.card} aria-label={t('guardTitle')}>
     <div className={styles.quotaHead}>
       <strong>{t('guardTitle')}</strong>
       <span role="status" className={persisted.paused ? styles.error : styles.notice}>
@@ -452,18 +480,21 @@ function GuardPanel({ guard, busy, onSave, t }: {
           : t('guardIdle')}
       </span>
     </div>
-    <div className={styles.guardToggle}>
+    <div className={styles.settingRow}>
+      <div className={styles.settingText}>
+        <span className={styles.settingTitle}>{t('guardEnable')}</span>
+        <span className={styles.hint}>{t('guardHint')}</span>
+      </div>
       <Switch
         checked={enabled}
         label={t('guardEnable')}
-        disabled={busy}
-        onChange={(next) => setEnabled(next)}
+        disabled={busy || !valid}
+        onChange={toggle}
       />
-      <span>{t('guardEnable')}</span>
     </div>
     <div className={styles.guardFields}>
       <label className={styles.guardField}>
-        <span className={styles.label}>{t('guardFiveHour')}</span>
+        <span className={styles.fieldLabel}>{t('guardFiveHour')}</span>
         <Input
           type="number"
           min={0}
@@ -476,7 +507,7 @@ function GuardPanel({ guard, busy, onSave, t }: {
         />
       </label>
       <label className={styles.guardField}>
-        <span className={styles.label}>{t('guardSevenDay')}</span>
+        <span className={styles.fieldLabel}>{t('guardSevenDay')}</span>
         <Input
           type="number"
           min={0}
@@ -488,48 +519,56 @@ function GuardPanel({ guard, busy, onSave, t }: {
           onChange={(event) => setSevenDay(event.target.value)}
         />
       </label>
-      <Button variant="primary" size="sm" disabled={busy || !valid || !dirty} onClick={submit}>
-        {busy ? t('working') : t('guardSave')}
-      </Button>
     </div>
     {!valid ? <div className={styles.error}>{t('guardInvalid')}</div> : null}
-    <div className={styles.hint}>{t('guardHint')}</div>
   </section>
 }
 
-function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProps, 'store' | 't'> & {
-  signingOut: boolean
-  signOut: () => void
-}) {
+function SignedInQuota({ store, t }: Pick<CodexSignInProps, 'store' | 't'>): ReactElement {
   const { ready, error, busy, refresh, colors, unsaved, setColors } = useQuota(store)
   const colorHint = useId()
-  return <div className={styles.signedIn}>
-    <div className={styles.actions}>
-      <Button variant="outline" size="sm" disabled={busy || signingOut} onClick={refresh}>{t('testConnection')}</Button>
-      <Button variant="outline" size="sm" disabled={signingOut} onClick={signOut}>{t('signOut')}</Button>
-      <span className={styles.notice}>{t('testHint')}</span>
-    </div>
-    <section className={styles.quota} aria-label={t('quota')}>
-      <div className={styles.quotaHead}>
-        <strong>{t('quota')}</strong>
+  return <section className={styles.card} aria-label={t('quota')}>
+    <div className={styles.quotaHead}>
+      <strong>{t('quota')}</strong>
+      <div className={styles.headMeta}>
         <span role="status" className={busy ? styles.notice : error ? styles.error : styles.done}>
           {busy ? t('testing') : error ? t(error) : ready && <>
             {t('quotaConnected')}<span className={styles.notice}> · {t('refreshed')} {new Date(ready.checkedAt).toLocaleTimeString()}</span>
           </>}
         </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          icon={busy ? <IconLoadingOutlineRegular size={14} className={styles.spin} /> : undefined}
+          onClick={refresh}
+        >
+          {busy ? t('refreshing') : t('refresh')}
+        </Button>
       </div>
-      {busy && <progress aria-label={t('testing')} />}
-      {ready && <div className={styles.windows}>
-        <QuotaWindows windows={ready.windows} t={t} colors={colors} />
-      </div>}
-      <label className={styles.colorSetting}>
-        <span>{t('quotaColors')}<span id={colorHint} className={styles.notice}>{t('quotaColorsHint')}</span></span>
-        <input type="checkbox" role="switch" aria-label={t('quotaColors')} aria-describedby={colorHint} checked={colors}
-          onChange={(event) => setColors(event.currentTarget.checked)} />
-      </label>
-      {unsaved && <span role="status" className={styles.notice}>{t('colorUnsaved')}</span>}
-    </section>
-  </div>
+    </div>
+    {busy && <progress aria-label={t('testing')} />}
+    {ready && <div className={styles.windows}>
+      <QuotaWindows windows={ready.windows} t={t} colors={colors} />
+    </div>}
+    <div className={styles.settingRow}>
+      <div className={styles.settingText}>
+        <span className={styles.settingTitle}>{t('quotaColors')}</span>
+        <span id={colorHint} className={styles.hint}>{t('quotaColorsHint')}</span>
+      </div>
+      <Switch
+        checked={colors}
+        label={t('quotaColors')}
+        describedBy={colorHint}
+        onChange={(next) => setColors(next)}
+      />
+    </div>
+    {unsaved && <span role="status" className={styles.notice}>{t('colorUnsaved')}</span>}
+    <div className={styles.actions}>
+      <Button variant="outline" size="sm" disabled={busy} onClick={refresh}>{t('testConnection')}</Button>
+      <span className={styles.hint}>{t('testHint')}</span>
+    </div>
+  </section>
 }
 
 /** The body of a running attempt: what the flow last said, and what it asks. */

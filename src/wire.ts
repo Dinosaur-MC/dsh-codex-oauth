@@ -101,4 +101,6 @@ export interface CodexStatus {
   readonly flowLabel: string | null
   readonly attempt: AttemptView
   readonly guard: GuardView
+  /** Latest shared host quota snapshot at the time of this reply, or null. */
+  readonly quota: CodexQuota | null
 }
