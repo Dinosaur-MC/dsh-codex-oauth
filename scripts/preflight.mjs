@@ -28,7 +28,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const HOST_PATH_PATTERNS = [
   /\/(?:Users|home)\/[A-Za-z0-9._-]+\//,
   /\/private\/var\/folders\//,
-  /[A-Za-z]:\\+[Uu]sers\\/,
+  // Any Windows drive path, either slash direction, not a URL scheme (`p:/`).
+  /[A-Za-z]:[\\/](?!\/)[^\\/\r\n"'`]*[\\/]/,
   /\/tmp\/dsh-[a-z-]+/,
 ]
 
@@ -154,7 +155,8 @@ if (await isFile(CLIENT)) {
   // Every specifier the factory reaches for has to be answered by the page's
   // module table. Anything else — including this package's own dependencies —
   // is a `require()` that throws on first render.
-  const required = new Set([...bundle.matchAll(/require\("([^"]+)"\)/g)].map((match) => match[1]))
+  const required = new Set([...bundle.matchAll(/require\((['"])([^'"]+)\1\)/g)].map((match) => match[2]))
+  check('the client bundle requires at least one platform module', required.size > 0, 'no require() calls found')
   const outside = [...required].filter((spec) => !PLATFORM_SEED.has(spec))
   check('every client require is a platform seed word', outside.length === 0, outside.join(', '))
 

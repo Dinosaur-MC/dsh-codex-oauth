@@ -2,8 +2,8 @@
 
 ## DSH 0.4.0-rc.1 migration — `0.2.0-quota.0` (local branch `dsh-0.4.0-rc.1`, unreleased)
 
-Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after an
-independent review, against the installed, packaged DSH **0.4.0-rc.1** (asar;
+Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after two
+independent review rounds, against the installed, packaged DSH **0.4.0-rc.1** (asar;
 Node and embedded runtime **v24.22.3**, pnpm **12.4.2**) on Windows. This branch is
 based on the zc quota fork and declares `engines.dsh: ^0.4.0-rc.1` and optional
 host peers at the same version. It has **not been pushed or tagged**, and the live
@@ -32,20 +32,32 @@ records for DSH 0.2/0.3 and do not describe this build.
   `Account menu → Settings → Codex sign-in`), refreshed the 0.4 platform
   seed list, removed an unused release-age exemption, and noted in README/INSTALL
   that the GitHub install ref resolves only after this branch is pushed.
+- A full-code follow-up review fixed the repeated browser popup after sign-in
+  and hardened the sign-in state machine: terminal attempts drop their notice
+  and non-running views normalize it to null, while the card auto-opens the
+  browser only for a live signed-out attempt; upstream error text is redacted
+  (no echoed access/refresh tokens) and bounded; cancel waits for the upstream
+  outcome instead of claiming cancellation during a credential commit; a
+  failed status poll keeps polling; a prompt's own abort signal withdraws it
+  without cancelling the attempt; and the route probe also recognizes
+  standalone `llm-pi-ai-provider` rows. Preflight now catches drive-letter
+  build paths and both quote styles, stage-verify checks port 1455 is free
+  before the browser probe, and the packaged files include the README
+  easter-egg image plus the build/test configuration.
 
 **Results**
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **64/64 passed** (including the new Windows `.cmd` quoting
-  test). `tests/packaging.test.mjs` ran the real
+- `pnpm test`: **72/72 passed** (including the Windows `.cmd` quoting test
+  and regression tests for the follow-up review fixes). `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
   without host packages or build scripts in the staging plugin.
 - The full suite also passed with `TEMP`/`TMP` set to a directory containing
   a space, exercising the quoting fix end to end.
 - Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
-  **29 checks**: 11 staging install/host checks, 10 OAuth-probe checks, and 8
+  **30 checks**: 11 staging install/host checks, 11 OAuth-probe checks, and 8
   real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
   registration, the Codex sign-in nav entry and signed-out card, and the quota
   button beside the model picker after explicitly selecting an `openai-codex`
@@ -474,7 +486,7 @@ instance had loaded, so rows that never loaded are lost. It writes a
 the newer UI values from the current file) rather than overwriting.
 
 **By hand, which is surgical.** Edit `~/.dsh/profiles/<profile>/package.json` and
-drop `"dsh-codex-oauth"` from `dsh.dsh.profile.bundles`. Leave the `link:`
+drop `"dsh-codex-oauth"` from `dsh.profile.bundles`. Leave the `link:`
 dependency (harmless). Restart. Also available:
 
 ```

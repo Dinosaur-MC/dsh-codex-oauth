@@ -33,6 +33,8 @@ class FakeAuthorization extends Service {
     this.fail = null
     this.begins = 0
     this.cancels = 0
+    /** Models the committing window, where authorization.cancel() is a no-op. */
+    this.ignoreCancel = false
   }
 
   begin(request) {
@@ -46,7 +48,7 @@ class FakeAuthorization extends Service {
 
   cancel() {
     this.cancels += 1
-    this.settle?.('cancelled')
+    if (!this.ignoreCancel) this.settle?.('cancelled')
     return undefined
   }
 
@@ -90,14 +92,16 @@ class FakeCredentials extends Service {
 
 /** A stand-in for `ctx.settings`, answering one describe() shape. */
 class FakeSettings extends Service {
-  constructor(ctx, providers) {
+  constructor(ctx, providers, sections) {
     super(ctx, 'settings')
     this.providers = providers
+    this.sections = sections
     this.throws = false
   }
 
   describe() {
     if (this.throws) throw new Error('settings unavailable')
+    if (this.sections !== undefined) return this.sections
     return [{
       ns: 'llm-pi-ai',
       value: { providers: this.providers },
@@ -125,7 +129,7 @@ async function harness(options = {}) {
   const credentials = options.credentials === false ? null : new FakeCredentials(ctx)
   const settings = options.settings === false
     ? null
-    : new FakeSettings(ctx, options.providers ?? { 'openai-codex': {} })
+    : new FakeSettings(ctx, options.providers ?? { 'openai-codex': {} }, options.sections)
   const instance = new CodexAuthService(ctx)
   // The nested injects run on their own fibers; one turn is enough for the
   // services provided above to reach them.
@@ -220,6 +224,16 @@ test('a missing route is reported as false, and an unreadable one as unknown', a
   await broken.ctx.fiber.dispose()
 })
 
+test('a route declared as a standalone provider row also counts as configured', async () => {
+  // `llm-pi-ai-provider` rows live under their own profile-chosen namespace,
+  // not under llm-pi-ai's providers dictionary.
+  const row = await harness({
+    sections: [{ ns: 'codex-row', value: { provider: 'openai-codex', displayName: 'Codex' } }],
+  })
+  assert.equal((await row.service.status()).routeConfigured, true)
+  await row.ctx.fiber.dispose()
+})
+
 test('a sign-in carries the flow notice and question through to the caller', async () => {
   const { ctx, service, authorization } = await harness()
 
@@ -252,6 +266,22 @@ test('a sign-in carries the flow notice and question through to the caller', asy
   const settled = await service.status()
   assert.equal(settled.attempt.phase, 'authorized')
   assert.equal(settled.attempt.prompt, null)
+  // A finished sign-in must not keep its authorize URL on the wire.
+  assert.equal(settled.attempt.notice, null)
+  await ctx.fiber.dispose()
+})
+
+test('a notice arriving after the attempt settled is never exposed', async () => {
+  // The flow should stop notifying once it settles, but a late callback must
+  // not put an authorize URL back on the wire for a terminal attempt.
+  const { ctx, service, authorization } = await harness()
+  await service.signIn()
+  authorization.settle('authorized')
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  authorization.notify({ message: 'late', url: 'https://auth.example.test/authorize?late=1' })
+  const status = await service.status()
+  assert.equal(status.attempt.phase, 'authorized')
+  assert.equal(status.attempt.notice, null)
   await ctx.fiber.dispose()
 })
 
@@ -275,8 +305,10 @@ test('answering with no question pending is an error, not a no-op', async () => 
 test('cancelling settles the attempt as cancelled and withdraws it upstream', async () => {
   const { ctx, service, authorization } = await harness()
   await service.signIn()
+  authorization.notify({ message: 'A browser window should open.', url: 'https://auth.example.test/authorize?x=1' })
   const state = await service.cancel()
   assert.equal(state.phase, 'cancelled')
+  assert.equal(state.notice, null)
   assert.equal(authorization.cancels, 1)
   await ctx.fiber.dispose()
 })
@@ -284,11 +316,64 @@ test('cancelling settles the attempt as cancelled and withdraws it upstream', as
 test('a flow failure becomes a message on the attempt', async () => {
   const { ctx, service, authorization } = await harness()
   await service.signIn()
+  authorization.notify({ message: 'A browser window should open.', url: 'https://auth.example.test/authorize?x=1' })
   authorization.fail(new Error('Device flow timed out'))
   await new Promise((resolve) => setTimeout(resolve, 5))
   const status = await service.status()
   assert.equal(status.attempt.phase, 'failed')
   assert.equal(status.attempt.error, 'Device flow timed out')
+  assert.equal(status.attempt.notice, null)
+  await ctx.fiber.dispose()
+})
+
+test('a flow failure never forwards credentials echoed by the upstream error', async () => {
+  const { ctx, service, authorization } = await harness()
+  await service.signIn()
+  authorization.fail(new Error(
+    'OpenAI Codex token exchange response missing fields: {"access_token":"SECRET_ACCESS","refresh_token":"SECRET_REFRESH","expires_in":"soon"}',
+  ))
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const status = await service.status()
+  assert.equal(status.attempt.phase, 'failed')
+  assert.match(status.attempt.error, /missing fields/)
+  assert.match(status.attempt.error, /\[redacted\]/)
+  assert.doesNotMatch(status.attempt.error, /SECRET_ACCESS|SECRET_REFRESH/)
+  await ctx.fiber.dispose()
+})
+
+test('a prompt withdrawn by its own signal disappears without cancelling the attempt', async () => {
+  const { ctx, service, authorization } = await harness()
+  await service.signIn()
+  const controller = new AbortController()
+  const pending = authorization.prompt({ kind: 'text', message: 'Paste code', signal: controller.signal })
+  const failure = pending.then(() => null, (error) => error)
+  assert.equal((await service.status()).attempt.prompt?.message, 'Paste code')
+  controller.abort()
+  const error = await failure
+  assert.notEqual(error, null)
+  // A retired race branch is not the human declining the whole sign-in.
+  assert.equal(error.name, 'Error')
+  const after = await service.status()
+  assert.equal(after.attempt.phase, 'running')
+  assert.equal(after.attempt.prompt, null)
+  await ctx.fiber.dispose()
+})
+
+test('cancel does not claim success while an upstream commit cannot be interrupted', async () => {
+  const { ctx, service, authorization } = await harness()
+  await service.signIn()
+  authorization.notify({ message: 'A browser window should open.', url: 'https://auth.example.test/authorize?x=1' })
+  authorization.ignoreCancel = true
+  const afterCancel = await service.cancel()
+  // The host waited for the upstream outcome, which is still running; the
+  // live poll therefore continues and discovers the real result.
+  assert.equal(afterCancel.phase, 'running')
+  assert.equal(afterCancel.notice, null)
+  authorization.settle('authorized')
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const settled = await service.status()
+  assert.equal(settled.attempt.phase, 'authorized')
+  assert.equal(settled.attempt.notice, null)
   await ctx.fiber.dispose()
 })
 

@@ -496,7 +496,12 @@ window.__ModuleLoader__.load({
 				const tick = async () => {
 					const next = await reload();
 					if (cancelled) return;
-					if (next === null) return;
+					if (next === null) {
+						timer = setTimeout(() => {
+							tick();
+						}, POLL_MS);
+						return;
+					}
 					if (next.attempt.phase === "running") {
 						timer = setTimeout(() => {
 							tick();
@@ -566,8 +571,9 @@ window.__ModuleLoader__.load({
 			};
 			const cancel = () => {
 				run(async (api) => {
-					unwrap(await api.cancel());
-					setFlash({
+					const attempt = unwrap(await api.cancel());
+					setAnswer("");
+					if (attempt.phase === "cancelled") setFlash({
 						tone: "notice",
 						text: t("cancelled")
 					});
@@ -600,13 +606,19 @@ window.__ModuleLoader__.load({
 			const noticeCode = status?.attempt.notice?.code ?? null;
 			const opened = (0, react.useRef)("");
 			(0, react.useEffect)(() => {
+				if (phase !== "running" || signedIn === true) return;
 				if (noticeUrl === null || noticeCode !== null) return;
 				if (opened.current === noticeUrl) return;
 				opened.current = noticeUrl;
 				try {
 					window.open(noticeUrl, "_blank", "noopener,noreferrer");
 				} catch {}
-			}, [noticeUrl, noticeCode]);
+			}, [
+				noticeUrl,
+				noticeCode,
+				phase,
+				signedIn
+			]);
 			const running = phase === "running";
 			const ready = status?.ready !== false;
 			const canSignIn = ready && status?.flowAvailable === true;

@@ -91,6 +91,28 @@ async function freePort() {
 }
 
 /**
+ * Whether a loopback TCP port can be bound right now.
+ * @param port - the port to probe.
+ * @returns true when a server could listen on it.
+ */
+async function portIsFree(port) {
+  const server = createServer()
+  try {
+    await new Promise((done, fail) => {
+      server.once('error', fail)
+      server.listen(port, '127.0.0.1', () => {
+        server.off('error', fail)
+        done()
+      })
+    })
+    return true
+  } catch {
+    return false
+  } finally {
+    if (server.listening) await new Promise((done) => server.close(done))
+  }
+}
+/**
  * Run a command to completion, streaming its output.
  * @param command - the executable.
  * @param args - its arguments.
@@ -424,6 +446,15 @@ async function browserProbe(url, check, screenshotPath) {
  * @param check - the assertion recorder.
  */
 async function browserLoginProbe(url, cookie, check) {
+  if (!(await portIsFree(1455))) {
+    check(
+      'the loopback callback port 1455 is free before the browser probe',
+      false,
+      'port 1455 is already in use; close the Codex CLI or another stage-verify and retry',
+    )
+    return
+  }
+  check('the loopback callback port 1455 is free before the browser probe', true)
   const started = await callRemote(url, cookie, 'codexAuth/signIn')
   if (started?.ok !== true) {
     check('the browser branch starts', false, JSON.stringify(started?.error ?? null))

@@ -62,6 +62,10 @@ interface Attempt {
   notice: NoticeView | null
   prompt: PendingPrompt | null
   error: string | null
+  /** Resolves once the upstream attempt reaches a terminal phase. */
+  readonly settled: Promise<void>
+  /** Resolve {@link settled}; safe to call more than once. */
+  finish(): void
 }
 
 /** The seams this plugin drives, filled in as the host mounts them. */
@@ -76,9 +80,44 @@ function textOf(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
-/** The message of a caught value, whatever it turned out to be. */
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+/** Credential-shaped fields pi-ai may echo back inside an error message. */
+const SECRET_JSON = /("(?:access_token|refresh_token|id_token|authorization_code|code_verifier|device_auth_id|user_code|api[_-]?key|token|secret|password|code)"\s*:\s*)"(?:\\.|[^"\\])*"/gi
+const SECRET_FORM = /\b(access_token|refresh_token|id_token|authorization_code|code_verifier|device_auth_id|user_code|api[_-]?key|token|secret|password|code)=([^&\s"']+)/gi
+const BEARER_VALUE = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi
+const JWT_VALUE = /\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g
+const LONG_TOKEN = /\b[A-Za-z0-9_-]{32,}\b/g
+
+/**
+ * Turn a caught error into a bounded message that is safe to show in the panel.
+ *
+ * pi-ai's Codex OAuth flow embeds upstream response bodies in some failures,
+ * and a malformed token response can therefore contain an access or refresh
+ * token. Those must not reach the browser or a session log, so
+ * credential-shaped values are redacted and the result is truncated.
+ * @param error - what the flow threw.
+ * @returns a display-safe message.
+ */
+function safeErrorMessage(error: unknown): string {
+  let text = error instanceof Error ? error.message : String(error)
+  text = text.replace(JWT_VALUE, '[redacted]')
+  text = text.replace(SECRET_JSON, '$1"[redacted]"')
+  text = text.replace(SECRET_FORM, '$1=[redacted]')
+  text = text.replace(BEARER_VALUE, '$1[redacted]')
+  text = text.replace(LONG_TOKEN, '[redacted]')
+  return text.length > 280 ? `${text.slice(0, 280)}…` : text
+}
+
+/** Wait for an attempt to settle, but never longer than `ms`. */
+async function settleWithin(settled: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      settled,
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /**
@@ -140,6 +179,7 @@ export class CodexAuthService extends TypertRemoteService {
     ctx.effect(() => () => {
       this.usage.invalidate()
       this.state.attempt?.prompt?.decline()
+      this.state.attempt?.finish()
       this.state.attempt = null
       this.seams.authorization?.cancel(FLOW_KEY)
     }, 'codex-oauth: withdraw a running sign-in')
@@ -205,7 +245,12 @@ export class CodexAuthService extends TypertRemoteService {
     // answer the caller actually wants, so the refusal never has to surface.
     if (this.state.attempt?.phase === 'running') return this.attemptView()
 
-    const attempt: Attempt = { phase: 'running', notice: null, prompt: null, error: null }
+    let resolveSettled!: () => void
+    const settled = new Promise<void>((resolve) => { resolveSettled = resolve })
+    const attempt: Attempt = {
+      phase: 'running', notice: null, prompt: null, error: null,
+      settled, finish: () => { resolveSettled() },
+    }
     this.state.attempt = attempt
 
     const interaction = {
@@ -220,20 +265,35 @@ export class CodexAuthService extends TypertRemoteService {
       },
       prompt: (prompt: PromptShape) => new Promise<string>((resolve, reject) => {
         let settled = false
+        let signal: AbortSignal | undefined
+        const onAbort = (): void => {
+          if (settled) return
+          settled = true
+          detach()
+          withdraw()
+          // Not AuthorizationDeclinedError: a withdrawn prompt is a retired
+          // race branch, not the human declining the whole attempt.
+          reject(new Error('the authorization prompt was withdrawn'))
+        }
         const withdraw = (): void => {
           if (attempt.prompt === pending) attempt.prompt = null
+        }
+        const detach = (): void => {
+          if (signal !== undefined) signal.removeEventListener('abort', onAbort)
         }
         const pending: PendingPrompt = {
           view: promptView(prompt),
           answer: (value) => {
             if (settled) return
             settled = true
+            detach()
             withdraw()
             resolve(value)
           },
           decline: () => {
             if (settled) return
             settled = true
+            detach()
             withdraw()
             reject(new AuthorizationDeclinedError('the user cancelled the sign-in'))
           },
@@ -242,22 +302,34 @@ export class CodexAuthService extends TypertRemoteService {
         // the seam's contract to prevent and this line's to survive.
         attempt.prompt?.decline()
         attempt.prompt = pending
+        signal = prompt.signal
+        if (signal !== undefined) {
+          if (signal.aborted) onAbort()
+          else signal.addEventListener('abort', onAbort, { once: true })
+        }
       }),
     }
 
     void authorization.begin({ key: FLOW_KEY, method: LOGIN_METHOD, interaction }).then(
       (outcome) => {
         attempt.prompt?.decline()
+        // The attempt is terminal now. Dropping the browser notice keeps a
+        // finished sign-in from handing its stale authorize URL back to the
+        // panel, which would reopen it on every settings visit.
+        attempt.notice = null
         attempt.phase = outcome.status === 'authorized' ? 'authorized' : 'cancelled'
         if (outcome.status === 'authorized') this.usage.invalidate()
         // A route the user has just added or removed is exactly the kind of
         // change that follows a sign-in, so the memo is dropped with it.
         this.route.invalidate()
+        attempt.finish()
       },
       (error: unknown) => {
         attempt.prompt?.decline()
+        attempt.notice = null
         attempt.phase = 'failed'
-        attempt.error = messageOf(error)
+        attempt.error = safeErrorMessage(error)
+        attempt.finish()
       },
     )
 
@@ -286,9 +358,16 @@ export class CodexAuthService extends TypertRemoteService {
   @Remote
   async cancel(): Promise<AttemptView> {
     const attempt = this.state.attempt
-    attempt?.prompt?.decline()
+    if (attempt !== null && attempt.phase === 'running') {
+      attempt.prompt?.decline()
+      attempt.notice = null
+    }
     this.seams.authorization?.cancel(FLOW_KEY)
-    if (attempt !== null && attempt.phase === 'running') attempt.phase = 'cancelled'
+    // The terminal phase is the upstream outcome's to report. `cancel()` is a
+    // no-op while a credential commit is in flight, and marking the attempt
+    // cancelled here would lie until that commit lands (and would stop the
+    // client's poll before it could see the real outcome).
+    if (attempt !== null && attempt.phase === 'running') await settleWithin(attempt.settled, 500)
     return this.attemptView()
   }
 
@@ -303,6 +382,7 @@ export class CodexAuthService extends TypertRemoteService {
     const credentials = this.seams.credentials
     if (credentials === undefined) throw new Error('Harness 的凭证服务未就绪，无法退出登录')
     this.state.attempt?.prompt?.decline()
+    this.state.attempt?.finish()
     this.state.attempt = null
     this.seams.authorization?.cancel(FLOW_KEY)
     await credentials.deleteRecord(FLOW_KEY)
@@ -324,7 +404,9 @@ export class CodexAuthService extends TypertRemoteService {
     }
     return {
       phase: attempt.phase,
-      notice: attempt.notice,
+      // A browser notice belongs to a live attempt only; anything terminal
+      // must never carry an authorize URL the card would open again.
+      notice: attempt.phase === 'running' ? attempt.notice : null,
       prompt: attempt.prompt === null ? null : attempt.prompt.view,
       error: attempt.error,
     }
@@ -337,6 +419,7 @@ interface PromptShape {
   readonly message?: unknown
   readonly placeholder?: unknown
   readonly options?: unknown
+  readonly signal?: AbortSignal
 }
 
 /**

@@ -159,7 +159,12 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
     const tick = async (): Promise<void> => {
       const next = await reload()
       if (cancelled) return
-      if (next === null) return
+      if (next === null) {
+        // A transient status failure must not silently end the follow loop;
+        // keep polling while the attempt is still reported as running.
+        timer = setTimeout(() => { void tick() }, POLL_MS)
+        return
+      }
       if (next.attempt.phase === 'running') {
         timer = setTimeout(() => { void tick() }, POLL_MS)
         return
@@ -215,8 +220,12 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
 
   const cancel = (): void => {
     void run(async (api) => {
-      unwrap(await api.cancel())
-      setFlash({ tone: 'notice', text: t('cancelled') })
+      const attempt = unwrap(await api.cancel())
+      setAnswer('')
+      // While a credential commit is in flight, cancel is a no-op upstream:
+      // the host returns the attempt still running and the poll above follows
+      // it to its real outcome instead of claiming it was cancelled.
+      if (attempt.phase === 'cancelled') setFlash({ tone: 'notice', text: t('cancelled') })
       await reload()
     })
   }
@@ -252,6 +261,11 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
   // doing the job.
   const opened = useRef('')
   useEffect(() => {
+    // Only the live, signed-out attempt may open a browser. A finished
+    // attempt can still carry its last notice from an older host, and this
+    // card remounts with a fresh `opened` ref on every settings visit, so the
+    // phase gate is what stops that stale URL from popping up again.
+    if (phase !== 'running' || signedIn === true) return
     if (noticeUrl === null || noticeCode !== null) return
     if (opened.current === noticeUrl) return
     opened.current = noticeUrl
@@ -261,7 +275,7 @@ export function CodexSignIn({ getApi, t, onAuthChange }: CodexSignInProps): Reac
       // A blocked or unavailable popup is not a failure worth reporting; the
       // link is on screen either way.
     }
-  }, [noticeUrl, noticeCode])
+  }, [noticeUrl, noticeCode, phase, signedIn])
 
   const running = phase === 'running'
   const ready = status?.ready !== false

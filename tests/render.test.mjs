@@ -397,6 +397,92 @@ test('the browser-login notice opens the page, offers the link, and tells the tr
   }
 })
 
+test('a finished sign-in never reopens its browser URL on a fresh settings visit', async () => {
+  // The card remounts with a fresh `opened` ref every time the settings page is
+  // opened. A terminal attempt carrying its last notice used to pop the stale
+  // browser URL again on every visit; only a live signed-out attempt may open.
+  const opened = []
+  const originalOpen = dom.window.open
+  dom.window.open = (url) => {
+    opened.push(url)
+    return null
+  }
+  const notice = {
+    message: 'A browser window should open. Complete login to finish.',
+    url: 'https://auth.example.test/authorize?retry=1',
+    code: null,
+  }
+  const states = [
+    { signedIn: true, attempt: { phase: 'authorized', notice, prompt: null, error: null } },
+    { signedIn: false, attempt: { phase: 'cancelled', notice, prompt: null, error: null } },
+    { signedIn: false, attempt: { phase: 'failed', notice, prompt: null, error: 'Login failed' } },
+    { signedIn: true, attempt: { phase: 'running', notice, prompt: null, error: null } },
+  ]
+  try {
+    for (const value of states) {
+      await render(await mountCard(apiReturning(status(value))))
+    }
+    assert.deepEqual(opened, [])
+  } finally {
+    dom.window.open = originalOpen
+  }
+})
+
+test('the follow loop keeps polling after one transient status failure', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'], now: Date.now() })
+  const flush = async () => {
+    await act(async () => { await new Promise((resolve) => setImmediate(resolve)) })
+  }
+  let calls = 0
+  const api = apiReturning(status())
+  api.status = async () => {
+    calls += 1
+    if (calls === 1) {
+      return { ok: true, value: status({ attempt: {
+        phase: 'running', notice: null, error: null,
+        prompt: { kind: 'text', message: 'Paste the code', placeholder: null, options: null },
+      } }) }
+    }
+    if (calls === 2) return { ok: false, error: { message: 'temporary hiccup' } }
+    return { ok: true, value: status({ signedIn: true, attempt: {
+      phase: 'authorized', notice: null, prompt: null, error: null,
+    } }) }
+  }
+  const view = await render(await mountCard(api))
+  assert.equal(calls, 1)
+  await act(async () => { t.mock.timers.tick(1200) })
+  await flush()
+  assert.equal(calls, 2)
+  // The failed read must schedule the next tick rather than ending the loop.
+  await act(async () => { t.mock.timers.tick(1200) })
+  await flush()
+  assert.equal(calls, 3)
+  assert.match(view.text(), /signedIn/)
+  assert.match(view.text(), /done/)
+})
+
+test('a cancel that cannot interrupt an upstream commit keeps following the attempt', async () => {
+  const running = {
+    phase: 'running', notice: null, error: null,
+    prompt: { kind: 'text', message: 'Paste the code', placeholder: null, options: null },
+  }
+  const api = apiReturning(status())
+  api.status = async () => ({ ok: true, value: status({ attempt: running }) })
+  let cancels = 0
+  api.cancel = async () => {
+    cancels += 1
+    return { ok: true, value: running }
+  }
+  const view = await render(await mountCard(api))
+  const cancelButton = view.buttons().find((button) => button.textContent === 'cancel')
+  assert.notEqual(cancelButton, undefined)
+  await view.click(cancelButton)
+  assert.equal(cancels, 1)
+  // The host reports the attempt still running; the card must not claim cancellation.
+  assert.doesNotMatch(view.text(), /cancelled/)
+  assert.match(view.text(), /Paste the code/)
+})
+
 test('a copy button puts the thing on the clipboard', async () => {
   const written = []
   Object.defineProperty(dom.window.navigator, 'clipboard', {
