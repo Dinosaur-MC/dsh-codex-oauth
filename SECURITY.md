@@ -50,8 +50,6 @@ percentage, duration and reset time of each available standard window.
 Neither upstream error text nor raw responses cross the Remote boundary.
 The `openai-codex` composer ring and the signed-in settings page share quota
 updates. **Test connection** refreshes this same endpoint without a model request.
-Only the decimal-place preference (`0`, `1` or `2`) is saved to browser local
-storage. No account information or quota measurements are saved with it.
 Display conditions are not authorization boundaries. The usage endpoint can change independently
 of OAuth, and quota failure does not block sign-in or model calls.
 

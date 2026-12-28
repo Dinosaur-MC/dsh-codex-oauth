@@ -15,7 +15,7 @@
  *
  * @module dsh-codex-oauth/client/CodexSignIn
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Button,
   IconCopyOutlineRegular,
@@ -27,7 +27,6 @@ import {
 import { NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { QuotaWindows } from './CodexQuotaButton.tsx'
 import { useQuota, type QuotaStore } from './quotaStore.ts'
-import { DECIMALS, formatQuota, useQuotaPrecision } from './quotaPrecision.ts'
 import type { MessageKey } from './locales.ts'
 import type { AttemptView, CodexStatus } from '../wire.ts'
 import styles from './CodexSignIn.module.css'
@@ -359,8 +358,6 @@ function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProp
   signOut: () => void
 }) {
   const { ready, error, busy, refresh } = useQuota(store)
-  const { digits, setDigits, unsaved } = useQuotaPrecision()
-  const group = useId()
   return <div className={styles.signedIn}>
     <div className={styles.actions}>
       <Button variant="outline" size="sm" disabled={busy || signingOut} onClick={refresh}>{t('testConnection')}</Button>
@@ -378,18 +375,8 @@ function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProp
       </div>
       {busy && <progress aria-label={t('testing')} />}
       {ready && <div className={styles.windows}>
-        <QuotaWindows windows={ready.windows} t={t} digits={digits} />
+        <QuotaWindows windows={ready.windows} t={t} />
       </div>}
-      <div className={styles.precision}>
-        <span id={group}>{t('quotaDecimals')}</span>
-        <div role="radiogroup" aria-labelledby={group} className={styles.formats}>
-          {DECIMALS.map((places) => <label key={places}>
-            <input type="radio" name={group} value={places} checked={digits === places} onChange={() => setDigits(places)} />
-            <span>{formatQuota(100, places)}</span>
-          </label>)}
-        </div>
-      </div>
-      {unsaved && <span className={styles.notice} role="status">{t('precisionUnsaved')}</span>}
     </section>
   </div>
 }

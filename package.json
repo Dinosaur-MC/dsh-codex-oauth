@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-oauth",
-  "version": "0.1.2-quota.4",
+  "version": "0.1.2-quota.3",
   "private": true,
   "type": "module",
   "main": "lib/index.js",

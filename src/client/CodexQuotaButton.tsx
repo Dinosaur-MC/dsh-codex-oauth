@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type FC, type ReactNode }
 import type { QuotaWindow } from '../wire.ts'
 import type { MessageKey } from './locales.ts'
 import { useQuota, type QuotaStore } from './quotaStore.ts'
-import { formatQuota, useQuotaPrecision, type Decimals } from './quotaPrecision.ts'
 import styles from './CodexQuotaButton.module.css'
 
 type Translate = (key: MessageKey) => string
@@ -46,7 +45,7 @@ function countdown(at: number | null, now: number, t: Translate) {
   return `${t('resetsIn')} ${days ? `${days}${t('day')} ` : ''}${clock}`
 }
 
-export function QuotaWindows({ windows, t, digits }: { windows: readonly QuotaWindow[]; t: Translate; digits: Decimals }) {
+export function QuotaWindows({ windows, t }: { windows: readonly QuotaWindow[]; t: Translate }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
@@ -55,7 +54,7 @@ export function QuotaWindows({ windows, t, digits }: { windows: readonly QuotaWi
   return <>{windows.map((w) => <div key={w.kind} className={styles.window}>
     <div className={styles.row}>
       <span>{windowLabel(w, t)}</span>
-      <strong>{t('remaining')} {formatQuota(w.remaining, digits)}</strong>
+      <strong>{t('remaining')} {w.remaining}%</strong>
     </div>
     <div className={styles.track} aria-hidden="true">
       <div data-low={w.remaining <= 10} style={{ width: `${w.remaining}%` }} />
@@ -67,7 +66,6 @@ export function QuotaWindows({ windows, t, digits }: { windows: readonly QuotaWi
 function Quota(props: Props & { Portal: Portal }) {
   const { t, Portal } = props
   const { ready, error, busy, refresh } = useQuota(props.store)
-  const { digits } = useQuotaPrecision()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   // The host portal may attach its children in a later commit than the trigger.
@@ -75,7 +73,7 @@ function Quota(props: Props & { Portal: Portal }) {
   const displayed = ready?.windows.find((w) => w.durationSeconds === 5 * 3600)
     ?? ready?.windows.reduce((a, b) => a.remaining <= b.remaining ? a : b)
   const left = displayed?.remaining ?? null
-  const label = left !== null ? formatQuota(left, digits) : busy ? '…' : '—'
+  const label = left !== null ? `${left}%` : busy ? '…' : '—'
   const status = busy ? t('refreshing') : error ? t(error) : ''
   const detail = displayed ? `${windowLabel(displayed, t)} ${label}` : status
   const title = `${t('quota')} · ${detail}`
@@ -135,7 +133,7 @@ function Quota(props: Props & { Portal: Portal }) {
             {t(busy ? 'refreshing' : 'refresh')}
           </button>
         </div>
-        {ready && <QuotaWindows windows={ready.windows} t={t} digits={digits} />}
+        {ready && <QuotaWindows windows={ready.windows} t={t} />}
         <div className={styles.note} role="status">
           {busy ? <progress aria-label={t('refreshing')} /> : ready
             ? `${t('refreshed')} ${new Date(ready.checkedAt).toLocaleTimeString()}`

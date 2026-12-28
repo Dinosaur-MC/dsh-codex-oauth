@@ -23,7 +23,7 @@
 
 ```text
 请为我现在使用的 profile 安装并配置这个 DeepSeek Harness 插件：
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.4
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 装完做验证。先读那个仓库里的 INSTALL.md。
 
 硬性要求：
@@ -95,17 +95,17 @@ pi-ai 的 ChatGPT OAuth——正是登录写进去的那份授权。
 打开侧边栏 **插件 → 添加插件**，输入：
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.4
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 ```
 
-确认来源、安装并启用。核对版本为 `0.1.2-quota.4`。不要在桌面端手改 profile 或用同名 npm 包代替。
+确认来源、安装并启用。核对版本为 `0.1.2-quota.3`。不要在桌面端手改 profile 或用同名 npm 包代替。
 
 ### 由 CLI 管理的 profile → `dsh plugin add`
 
 以下命令仅用于由 CLI 管理的 `web` profile：
 
 ```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.4
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 ```
 
 ## 4. 重启
@@ -147,8 +147,6 @@ dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-q
 点击 **测试连接**，检查额度接口是否可用及剩余额度是否更新。此测试不调用模型。点「退出登录」会删除 Harness 保存的 Codex 凭证。
 
 ## 7. 使用 Codex 模型
-
-在 **设置 → Codex 登录 → 额度小数位** 选择 `100%`、`100.0%` 或 `100.00%`，检查登录页、输入框圆环和展开详情的格式是否一致。刷新页面后，所选格式应保留。
 
 选择供应商为 `openai-codex` 的模型，检查输入框旁的额度圆环是否优先显示 5 小时剩余额度。点击查看各时间窗口和重置倒计时，手动刷新一次。切换到其他供应商时圆环应隐藏。`—` 表示暂时无法读取，不代表额度为零。
 

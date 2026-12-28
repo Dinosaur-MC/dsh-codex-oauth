@@ -175,61 +175,6 @@ window.__ModuleLoader__.load({
 			};
 		}
 		//#endregion
-		//#region src/client/quotaPrecision.ts
-		const DECIMALS = [
-			0,
-			1,
-			2
-		];
-		const STORAGE_KEY = "dsh-codex-oauth.quotaDecimals";
-		const formats = DECIMALS.map((digits) => new Intl.NumberFormat("en-US", {
-			minimumFractionDigits: digits,
-			maximumFractionDigits: digits
-		}));
-		function formatQuota(value, digits) {
-			return `${formats[digits].format(value)}%`;
-		}
-		const listeners = /* @__PURE__ */ new Set();
-		let preference;
-		function getPreference() {
-			if (!preference) {
-				let saved = null;
-				try {
-					saved = window.localStorage.getItem(STORAGE_KEY);
-				} catch {}
-				preference = {
-					digits: saved === "2" ? 2 : saved === "1" ? 1 : 0,
-					unsaved: false
-				};
-			}
-			return preference;
-		}
-		function setDigits(digits) {
-			let unsaved = false;
-			try {
-				window.localStorage.setItem(STORAGE_KEY, String(digits));
-			} catch {
-				unsaved = true;
-			}
-			preference = {
-				digits,
-				unsaved
-			};
-			listeners.forEach((notify) => notify());
-		}
-		function subscribe(notify) {
-			listeners.add(notify);
-			return () => {
-				listeners.delete(notify);
-			};
-		}
-		function useQuotaPrecision() {
-			return {
-				...(0, react.useSyncExternalStore)(subscribe, getPreference),
-				setDigits
-			};
-		}
-		//#endregion
 		//#region \0codex-css:src/client/CodexQuotaButton.module.css.mjs
 		const css$1 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger[data-low=true]{color:var(--dsw-alias-state-warn-primary)}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--dsw-alias-brand-primary);height:5px}.QuZLvW_track>div[data-low=true]{background:var(--dsw-alias-state-warn-primary)}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
 		const tagId$1 = "dsh-codex-oauth/CodexQuotaButton.module.css";
@@ -285,7 +230,7 @@ window.__ModuleLoader__.load({
 			].map((part) => String(part).padStart(2, "0")).join(":");
 			return `${t("resetsIn")} ${days ? `${days}${t("day")} ` : ""}${clock}`;
 		}
-		function QuotaWindows({ windows, t, digits }) {
+		function QuotaWindows({ windows, t }) {
 			const [now, setNow] = (0, react.useState)(Date.now);
 			(0, react.useEffect)(() => {
 				const timer = setInterval(() => setNow(Date.now()), 1e3);
@@ -299,7 +244,8 @@ window.__ModuleLoader__.load({
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: windowLabel(w, t) }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("strong", { children: [
 							t("remaining"),
 							" ",
-							formatQuota(w.remaining, digits)
+							w.remaining,
+							"%"
 						] })]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
@@ -320,13 +266,12 @@ window.__ModuleLoader__.load({
 		function Quota(props) {
 			const { t, Portal } = props;
 			const { ready, error, busy, refresh } = useQuota(props.store);
-			const { digits } = useQuotaPrecision();
 			const [open, setOpen] = (0, react.useState)(false);
 			const trigger = (0, react.useRef)(null);
 			const [card, setCard] = (0, react.useState)(null);
 			const displayed = ready?.windows.find((w) => w.durationSeconds === 18e3) ?? ready?.windows.reduce((a, b) => a.remaining <= b.remaining ? a : b);
 			const left = displayed?.remaining ?? null;
-			const label = left !== null ? formatQuota(left, digits) : busy ? "…" : "—";
+			const label = left !== null ? `${left}%` : busy ? "…" : "—";
 			const status = busy ? t("refreshing") : error ? t(error) : "";
 			const detail = displayed ? `${windowLabel(displayed, t)} ${label}` : status;
 			const title = `${t("quota")} · ${detail}`;
@@ -420,8 +365,7 @@ window.__ModuleLoader__.load({
 						}),
 						ready && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaWindows, {
 							windows: ready.windows,
-							t,
-							digits
+							t
 						}),
 						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 							className: CodexQuotaButton_module_css_default.note,
@@ -434,7 +378,7 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0codex-css:src/client/CodexSignIn.module.css.mjs
-		const css = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_signedIn{gap:16px;width:min(100%,640px);min-width:0;display:grid}.NEjy1a_quota{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;display:flex}.NEjy1a_quota progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_precision{border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding-top:12px;display:flex}.NEjy1a_formats{background:var(--dsw-alias-bg-layer-2);border-radius:8px;flex-wrap:wrap;gap:3px;padding:3px;font-size:12px;display:flex}.NEjy1a_formats label{cursor:pointer;position:relative}.NEjy1a_formats input{opacity:0;cursor:pointer;width:100%;height:100%;margin:0;position:absolute;top:0;bottom:0;left:0;right:0}.NEjy1a_formats span{color:var(--dsw-alias-label-secondary);border-radius:6px;padding:5px 10px;display:block}.NEjy1a_formats label:hover span{color:var(--dsw-alias-label-primary)}.NEjy1a_formats input:checked+span{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-border-l2)}.NEjy1a_formats input:focus-visible+span{outline:2px solid var(--dsw-alias-brand-primary)}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
+		const css = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_signedIn{gap:16px;width:min(100%,640px);min-width:0;display:grid}.NEjy1a_quota{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;display:flex}.NEjy1a_quota progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
 		const tagId = "dsh-codex-oauth/CodexSignIn.module.css";
 		if (typeof document !== "undefined") {
 			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]");
@@ -457,14 +401,12 @@ window.__ModuleLoader__.load({
 			"device": "NEjy1a_device",
 			"done": "NEjy1a_done",
 			"error": "NEjy1a_error",
-			"formats": "NEjy1a_formats",
 			"head": "NEjy1a_head",
 			"headSpacer": "NEjy1a_headSpacer",
 			"hint": "NEjy1a_hint",
 			"label": "NEjy1a_label",
 			"link": "NEjy1a_link",
 			"notice": "NEjy1a_notice",
-			"precision": "NEjy1a_precision",
 			"quota": "NEjy1a_quota",
 			"quotaHead": "NEjy1a_quotaHead",
 			"root": "NEjy1a_root",
@@ -836,8 +778,6 @@ window.__ModuleLoader__.load({
 		}
 		function SignedInActions({ store, t, signingOut, signOut }) {
 			const { ready, error, busy, refresh } = useQuota(store);
-			const { digits, setDigits, unsaved } = useQuotaPrecision();
-			const group = (0, react.useId)();
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 				className: CodexSignIn_module_css_default.signedIn,
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -887,32 +827,8 @@ window.__ModuleLoader__.load({
 							className: CodexSignIn_module_css_default.windows,
 							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaWindows, {
 								windows: ready.windows,
-								t,
-								digits
+								t
 							})
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							className: CodexSignIn_module_css_default.precision,
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-								id: group,
-								children: t("quotaDecimals")
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-								role: "radiogroup",
-								"aria-labelledby": group,
-								className: CodexSignIn_module_css_default.formats,
-								children: DECIMALS.map((places) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
-									type: "radio",
-									name: group,
-									value: places,
-									checked: digits === places,
-									onChange: () => setDigits(places)
-								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: formatQuota(100, places) })] }, places))
-							})]
-						}),
-						unsaved && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: CodexSignIn_module_css_default.notice,
-							role: "status",
-							children: t("precisionUnsaved")
 						})
 					]
 				})]
@@ -1151,8 +1067,6 @@ window.__ModuleLoader__.load({
 		const zh = {
 			nav: "Codex 登录",
 			quota: "Codex 剩余额度",
-			quotaDecimals: "额度小数位",
-			precisionUnsaved: "无法保存到本地，本次选择仅在当前页面生效。",
 			testConnection: "测试连接",
 			testHint: "测试仅查询额度，不发送模型请求。",
 			testing: "正在测试连接…",
@@ -1213,8 +1127,6 @@ window.__ModuleLoader__.load({
 		const en = {
 			nav: "Codex sign-in",
 			quota: "Codex remaining quota",
-			quotaDecimals: "Quota decimal places",
-			precisionUnsaved: "Could not save locally. This choice applies only to the current page.",
 			testConnection: "Test connection",
 			testHint: "The test checks quota without sending a model request.",
 			testing: "Testing connection…",

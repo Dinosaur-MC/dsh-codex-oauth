@@ -5,7 +5,6 @@
 Sign in to OpenAI Codex with your ChatGPT Plus or Pro subscription, without an API key. This unofficial fork keeps the original OAuth flow and adds:
 
 - **5-hour and 7-day quota:** The ring beside the model picker prioritizes the 5-hour window. Click it to see remaining percentages and reset countdowns for each window.
-- **New: quota decimal places.** Choose `100%`, `100.0%` or `100.00%` for the settings page, ring and popover.
 - **Connection test:** Check the quota endpoint in **Settings → Codex sign-in** without sending a model request.
 - **Shared updates:** Settings and the composer refresh together and clear their quota data on sign-out.
 
@@ -23,7 +22,7 @@ Harness and pi-ai handle OAuth, credential storage and token refresh. The plugin
 In **Plugins → Add plugin**, enter this GitHub spec, confirm the source and enable it:
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.4
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
 ```
 
 Upstream and this fork share a package name. If an older copy is installed, check its source before removing it in Plugin Manager and installing this build. **Do not sign out to upgrade**: signing out deletes the stored grant.
@@ -42,11 +41,9 @@ for when the browser is on another machine.
 
 After sign-in, the page shows your masked account, plan, sign-in expiry and remaining quota for each window. **Test connection** requests fresh quota and shows the result and update time. It checks the quota endpoint only, not model inference. **Sign out** deletes the credential.
 
+![Connection test and remaining 5-hour and 7-day quota, with account details redacted and background removed](assets/settings-quota.webp)
+
 ### Remaining quota
-
-After signing in, choose `100%` (default), `100.0%` or `100.00%` under **Settings → Codex sign-in → Quota decimal places**. This local preference updates the card, ring and popover immediately without changing quota or low-quota warnings.
-
-![Codex sign-in with two decimal places selected and 100.00% remaining for the 7-day window. Account details are redacted.](assets/settings-quota.webp)
 
 ![Desktop screenshot: the ring to the left of the model name shows 36% remaining](assets/codex-quota.webp)
 

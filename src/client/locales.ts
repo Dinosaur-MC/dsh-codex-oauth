@@ -16,8 +16,6 @@ export const NS = 'codex-oauth'
 export const zh = {
   nav: 'Codex 登录',
   quota: 'Codex 剩余额度',
-  quotaDecimals: '额度小数位',
-  precisionUnsaved: '无法保存到本地，本次选择仅在当前页面生效。',
   testConnection: '测试连接',
   testHint: '测试仅查询额度，不发送模型请求。',
   testing: '正在测试连接…',
@@ -84,8 +82,6 @@ export const zh = {
 export const en = {
   nav: 'Codex sign-in',
   quota: 'Codex remaining quota',
-  quotaDecimals: 'Quota decimal places',
-  precisionUnsaved: 'Could not save locally. This choice applies only to the current page.',
   testConnection: 'Test connection',
   testHint: 'The test checks quota without sending a model request.',
   testing: 'Testing connection…',
