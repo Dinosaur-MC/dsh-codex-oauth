@@ -70,6 +70,7 @@ export declare class QuotaGuard {
     private timer;
     private readonly waiters;
     private refreshing;
+    private refreshToken;
     private disposed;
     private overridePause;
     /** Last observed Codex stream activity; drives the shorter near-threshold TTL. */

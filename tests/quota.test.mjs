@@ -263,3 +263,42 @@ test('a caller-supplied TTL shortens cache freshness for that read', async (t) =
   await reader.read(store, { ttlMs: 60_000 })
   assert.equal(calls, 3)
 })
+
+test('invalidate aborts an in-flight read without committing or notifying', async (t) => {
+  const started = Promise.withResolvers()
+  const fetch = t.mock.method(globalThis, 'fetch', async (_url, { signal }) => {
+    started.resolve(signal)
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+  })
+  const reader = new QuotaReader()
+  const seen = []
+  reader.subscribe((quota) => seen.push(quota.state))
+  const pending = reader.read(store)
+  const signal = await started.promise
+  reader.invalidate()
+  assert.equal(signal.aborted, true)
+  assert.deepEqual(await pending, { state: 'unavailable' })
+  assert.deepEqual(seen, [])
+  assert.equal(reader.snapshot(), undefined)
+  assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('an invalid caller TTL falls back to the default five-minute TTL', async (t) => {
+  let clock = now
+  t.mock.method(Date, 'now', () => clock)
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1
+    return Response.json({
+      rate_limit: {
+        primary_window: { used_percent: 10, limit_window_seconds: 18_000, reset_at: Math.floor(clock / 1000) + 3600 },
+      },
+    })
+  })
+  const reader = new QuotaReader()
+  await reader.read(store)
+  clock += 60_000
+  await reader.read(store, { ttlMs: -1 })
+  await reader.read(store, { ttlMs: Number.NaN })
+  assert.equal(calls, 1)
+})

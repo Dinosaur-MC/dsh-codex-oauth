@@ -113,12 +113,21 @@ records for DSH 0.2/0.3 and do not describe this build.
   thresholds, idle periods beyond the activity window and a disabled guard keep
   the five-minute TTL; manual gates and exhaustion/failure cooldowns are
   unchanged.
+- Review follow-ups on `ee8c42d`: settings and conversation-banner status
+  replies use a monotonic request sequence; a stale non-ready status reply
+  cannot overwrite a newer ready quota; a forced client refresh during a
+  background refresh is queued; guard refreshes carry a generation token so
+  sign-in/configure supersede in-flight reads; credential reads share the
+  10-second request deadline; a passed reset timestamp re-checks with a
+  10-second floor; invalid threshold drafts reset on blur; the guard switch
+  links its hint via `aria-describedby`; docs now describe the effective TTL
+  and host-read gate accurately.
 
 **Results**
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **116/116 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **125/125 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference, style-refresh and optional quota-color
   tests, the quota auto-resume gate's threshold/error/gate/persistence/UI
@@ -128,8 +137,11 @@ records for DSH 0.2/0.3 and do not describe this build.
   cache-first paint, no-cache wait, quiet background refresh, unified switch,
   auto-save guard UI, quota-card manual refresh, focus re-sync,
   completed-stream due-refresh, caller-TTL, adaptive guard TTL and
-  active-near-threshold host integration tests, plus status-poll snapshot sync
-  into the shared UI store).
+  active-near-threshold host integration tests, status-poll snapshot sync into
+  the shared UI store, and the post-review regression tests for stale status
+  ordering, guard poll/save races, failed-save revert, queued forced refresh,
+  invalid threshold blur reset, refresh generations, passed-reset retries,
+  invalidate without commit and invalid TTL fallback).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all

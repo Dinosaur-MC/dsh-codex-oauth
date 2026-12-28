@@ -775,6 +775,7 @@ test('quota guard controls save the toggle and independent 5h/7d thresholds auto
   assert.notEqual(toggle, null)
   assert.notEqual(fiveHour, null)
   assert.notEqual(sevenDay, null)
+  assert.equal(document.getElementById(toggle.getAttribute('aria-describedby')).textContent, 'guardHint')
   const setValue = (input, value) => {
     const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
     setter.call(input, value)
@@ -1238,4 +1239,140 @@ test('status polls feed a newer host snapshot into the shared quota store', asyn
   assert.equal(automatic, 0)
   assert.match(card.text(), /remaining 77%/)
   await card.update(null)
+})
+
+test('a stale status reply cannot roll a ready quota back to a non-ready state', async (t) => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now })
+  const pendingStatus = Promise.withResolvers()
+  const guard = {
+    enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
+    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+  }
+  const base = status({ signedIn: true, guard })
+  const ready = { state: 'ready', checkedAt: Date.now(), windows: [
+    { kind: 'primary', remaining: 77, durationSeconds: 18000, resetsAt: null },
+  ] }
+  let statusCalls = 0
+  const api = {
+    ...apiReturning(base),
+    status: async () => {
+      statusCalls += 1
+      if (statusCalls === 2) return pendingStatus.promise
+      return { ok: true, value: { ...base, quota: ready } }
+    },
+    cachedQuota: async () => ({ ok: true, value: ready }),
+    quota: async () => ({ ok: true, value: ready }),
+    refreshQuota: async () => ({ ok: true, value: ready }),
+  }
+  const card = await render(await mountCard(api))
+  assert.match(card.text(), /remaining 77%/)
+  await act(async () => { t.mock.timers.tick(5000) })
+  assert.equal(statusCalls, 2)
+  // A refresh completes while the stale status poll is still in flight.
+  await act(async () => { t.mock.timers.tick(100) })
+  await card.click(card.buttons().find((button) => button.textContent === 'refresh'))
+  await act(async () => {
+    pendingStatus.resolve({ ok: true, value: { ...base, quota: { state: 'limited' } } })
+  })
+  assert.match(card.text(), /remaining 77%/)
+  assert.doesNotMatch(card.text(), /quotaLimited/)
+  await card.update(null)
+})
+
+test('a stale guard poll cannot revert a newer saved guard setting', async (t) => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now })
+  const pendingStatus = Promise.withResolvers()
+  const enabledGuard = {
+    enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
+    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+  }
+  const current = status({ guard: enabledGuard })
+  let statusCalls = 0
+  const api = apiReturning(current)
+  api.status = async () => {
+    statusCalls += 1
+    if (statusCalls === 2) return pendingStatus.promise
+    return { ok: true, value: { ...current } }
+  }
+  api.setGuard = async (payload) => {
+    const next = JSON.parse(payload)
+    return { ok: true, value: status({ guard: {
+      ...next, paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+    } }) }
+  }
+  const card = await render(await mountCard(api))
+  const toggle = () => card.container.querySelector('button[role=switch][aria-label="guardEnable"]')
+  assert.equal(toggle().getAttribute('aria-checked'), 'true')
+  await act(async () => { t.mock.timers.tick(5000) })
+  assert.equal(statusCalls, 2)
+  await card.click(toggle())
+  await act(async () => { await Promise.resolve() })
+  assert.equal(toggle().getAttribute('aria-checked'), 'false')
+  await act(async () => {
+    pendingStatus.resolve({ ok: true, value: { ...current } })
+  })
+  assert.equal(toggle().getAttribute('aria-checked'), 'false')
+  await card.update(null)
+})
+
+test('a failed guard save reverts the switch and shows the error', async () => {
+  const api = apiReturning(status())
+  api.setGuard = async () => ({ ok: false, error: { message: 'save failed' } })
+  const view = await render(await mountCard(api))
+  const toggle = view.container.querySelector('button[role=switch][aria-label="guardEnable"]')
+  await view.click(toggle)
+  assert.match(view.text(), /save failed/)
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  await view.update(null)
+})
+
+test('an explicit refresh during a background refresh is queued', async (t) => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now })
+  const pending = Promise.withResolvers()
+  let automatic = 0
+  let forced = 0
+  const ready = (remaining, checkedAt) => ({ state: 'ready', checkedAt, windows: [
+    { kind: 'primary', remaining, durationSeconds: 18000, resetsAt: null },
+  ] })
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    cachedQuota: async () => ({ ok: true, value: ready(55, now - 6 * 60_000) }),
+    quota: async () => { automatic += 1; return pending.promise },
+    refreshQuota: async () => { forced += 1; return { ok: true, value: ready(88, Date.now()) } },
+  }
+  const card = await render(await mountCard(api))
+  assert.match(card.text(), /remaining 55%/)
+  await act(async () => { t.mock.timers.tick(600) })
+  assert.equal(automatic, 1)
+  await card.click(card.buttons().find((button) => button.textContent === 'refresh'))
+  assert.equal(forced, 0)
+  await act(async () => {
+    pending.resolve({ ok: true, value: ready(61, Date.now()) })
+  })
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await Promise.resolve() })
+  assert.equal(forced, 1)
+  assert.match(card.text(), /remaining 88%/)
+  await card.update(null)
+})
+
+test('an invalid guard threshold resets when the field loses focus', async () => {
+  const view = await render(await mountCard(apiReturning(status())))
+  const fiveHour = view.container.querySelector('input[aria-label="guardFiveHour"]')
+  const setValue = (input, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+    setter.call(input, value)
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  }
+  await act(async () => { setValue(fiveHour, '101') })
+  assert.match(view.text(), /guardInvalid/)
+  await act(async () => {
+    fiveHour.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true }))
+  })
+  assert.equal(fiveHour.value, '0')
+  assert.doesNotMatch(view.text(), /guardInvalid/)
+  await view.update(null)
 })

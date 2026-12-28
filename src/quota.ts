@@ -62,6 +62,25 @@ export function parseQuota(data: unknown, checkedAt: number): CodexQuota {
   return windows.length ? { state: 'ready', windows, checkedAt } : UNAVAILABLE
 }
 
+/** Race a promise against an abort signal so a stuck credential read cannot hang a refresh. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason)
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => { reject(signal.reason) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 /** Parse Retry-After as delta-seconds or an HTTP date, bounded to the backoff ceiling. */
 function retryAfterMs(response: Response, now: number): number | undefined {
   let raw: string | null = null
@@ -188,12 +207,13 @@ export class QuotaReader {
 
   private async request(credentials: CredentialProvider, signal: AbortSignal): Promise<AttemptOutcome> {
     try {
-      const record = await credentials.readRecord(FLOW_KEY)
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+      const record = await untilAborted(credentials.readRecord(FLOW_KEY), deadline)
       if (record?.kind !== 'grant' || !object(record.payload)) return { quota: { state: 'signedOut' } }
       const { type, access, accountId, expires } = record.payload
       if (type !== 'oauth' || typeof access !== 'string' || !access.trim()) return { quota: { state: 'signedOut' } }
       if (typeof expires === 'number' && expires <= Date.now()) return { quota: { state: 'expired' } }
-      signal.throwIfAborted()
+      deadline.throwIfAborted()
       const response = await fetch(USAGE_URL, {
         headers: {
           Accept: 'application/json',
@@ -201,7 +221,7 @@ export class QuotaReader {
           ...(typeof accountId === 'string' && accountId ? { 'ChatGPT-Account-Id': accountId } : {}),
         },
         redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+        signal: deadline,
       })
       if (!response.ok) {
         void response.body?.cancel().catch(() => {})
@@ -215,7 +235,7 @@ export class QuotaReader {
         return { quota: UNAVAILABLE }
       }
       const data: unknown = await response.json()
-      return { quota: signal.aborted ? UNAVAILABLE : parseQuota(data, Date.now()) }
+      return { quota: deadline.aborted ? UNAVAILABLE : parseQuota(data, Date.now()) }
     } catch {
       // Never serialize upstream text, request headers or transport errors to Remote.
       return { quota: UNAVAILABLE }

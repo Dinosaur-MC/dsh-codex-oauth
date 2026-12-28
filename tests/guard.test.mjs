@@ -489,3 +489,51 @@ test('the shortened TTL expires after the activity window or when the guard is d
     guard.dispose()
   }
 })
+
+test('refreshNow supersedes an in-flight refresh after sign-in', async () => {
+  const start = Date.now()
+  const first = Promise.withResolvers()
+  const second = Promise.withResolvers()
+  let calls = 0
+  const guard = new QuotaGuard(() => {
+    calls += 1
+    return calls === 1 ? first.promise : second.promise
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  try {
+    const initial = guard.refreshNow()
+    assert.equal(calls, 1)
+    const superseded = guard.refreshNow()
+    assert.equal(calls, 2)
+    first.resolve({ state: 'unavailable' })
+    await initial
+    second.resolve(quota(1, 80, Date.now() + 60_000, Date.now() + 3_600_000))
+    await superseded
+    assert.equal(guard.view().paused, true)
+    assert.equal(guard.view().resumeAt > start, true)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a snapshot whose reset time already passed re-checks within a bounded delay', async (t) => {
+  const start = 3_100_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(80, 80, start - 1_000, start + 3_600_000)
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 5 })
+  try {
+    await guard.refreshNow()
+    assert.equal(reads, 1)
+    t.mock.timers.tick(9_999)
+    await flush()
+    assert.equal(reads, 1)
+    t.mock.timers.tick(1)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
+})

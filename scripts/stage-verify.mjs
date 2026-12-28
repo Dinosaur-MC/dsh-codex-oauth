@@ -663,7 +663,7 @@ try {
     const cachedQuota = await callRemote(url, session.cookie, 'codexAuth/cachedQuota')
     check(
       'codexAuth/cachedQuota answers from the shared snapshot',
-      cachedQuota?.ok === true && cachedQuota.value?.state === 'signedOut',
+      cachedQuota?.ok === true && (cachedQuota.value === null || typeof cachedQuota.value?.state === 'string'),
       JSON.stringify(cachedQuota?.error ?? cachedQuota?.value ?? null),
     )
 

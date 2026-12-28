@@ -34,6 +34,8 @@ const ERROR_RETRY_MS = 60_000
 /** Paused requests re-check quota at least this often for early resets or plan changes. */
 const MAX_CHECK_MS = 60 * 60_000
 const RESET_MARGIN_MS = 1_000
+/** Re-check soon after a reset time passes, without tight-looping a stale reset. */
+const RESET_DUE_RETRY_MS = 10_000
 const FIVE_HOUR_SECONDS = 18_000
 const SEVEN_DAY_SECONDS = 604_800
 
@@ -224,6 +226,7 @@ export class QuotaGuard {
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly waiters = new Set<(outcome: WaitOutcome) => void>()
   private refreshing: Promise<void> | null = null
+  private refreshToken = 0
   private disposed = false
   private overridePause = false
   /** Last observed Codex stream activity; drives the shorter near-threshold TTL. */
@@ -256,6 +259,7 @@ export class QuotaGuard {
       this.nextRefreshAt = 0
       this.nextPauseCheckAt = 0
       this.lastCodexActivityAt = 0
+      this.refreshToken += 1
       this.clearTimer()
       const hadPause = this.pause !== null
       this.pause = null
@@ -265,7 +269,7 @@ export class QuotaGuard {
     this.nextRefreshAt = 0
     this.evaluate(Date.now())
     this.schedule()
-    void this.refresh()
+    void this.refresh(true)
   }
 
   /**
@@ -314,7 +318,9 @@ export class QuotaGuard {
   refreshNow(): Promise<void> {
     if (this.disposed || !this.config.enabled) return Promise.resolve()
     this.nextRefreshAt = 0
-    return this.refresh()
+    // Supersede any in-flight read: after sign-in the old reader was aborted
+    // and its result must not win over the new credentials.
+    return this.refresh(true)
   }
 
   /** Release the pause now and keep the gate open until quota recovers above thresholds. */
@@ -347,6 +353,7 @@ export class QuotaGuard {
     this.quota = null
     this.errorPauseUntil = null
     this.lastCodexActivityAt = 0
+    this.refreshToken += 1
     this.cancelWaiting()
     this.evaluate(Date.now())
     this.schedule()
@@ -470,6 +477,7 @@ export class QuotaGuard {
     this.pause = null
     this.errorPauseUntil = null
     this.lastCodexActivityAt = 0
+    this.refreshToken += 1
     this.wake('open')
   }
 
@@ -545,7 +553,7 @@ export class QuotaGuard {
    * keep the activity window fresh without re-arming the timer each token.
    */
   private noteActivity(now: number = Date.now()): void {
-    const wasActive = now - this.lastCodexActivityAt <= ACTIVITY_WINDOW_MS
+    const wasActive = this.lastCodexActivityAt > 0 && now - this.lastCodexActivityAt <= ACTIVITY_WINDOW_MS
     this.lastCodexActivityAt = now
     if (wasActive || this.disposed || !this.config.enabled || this.pause !== null) return
     const quota = this.quota
@@ -562,16 +570,22 @@ export class QuotaGuard {
     if (quota.state !== 'ready') return now + RETRY_MS
     let next = Math.max(now, quota.checkedAt + this.quotaTtlMs(now))
     for (const window of quota.windows) {
-      if (window.resetsAt !== null && window.resetsAt > now) {
+      if (window.resetsAt === null) continue
+      if (window.resetsAt <= now) {
+        // The snapshot already sits at/past a reset: refresh soon, but keep a
+        // floor so a provider returning a past reset timestamp cannot spin.
+        next = Math.min(next, now + RESET_DUE_RETRY_MS)
+      } else {
         next = Math.min(next, window.resetsAt + RESET_MARGIN_MS)
       }
     }
     return next
   }
 
-  private refresh(): Promise<void> {
+  private refresh(fresh = false): Promise<void> {
     if (this.disposed || !this.config.enabled) return Promise.resolve()
-    if (this.refreshing !== null) return this.refreshing
+    if (this.refreshing !== null && !fresh) return this.refreshing
+    const token = ++this.refreshToken
     this.refreshing = (async () => {
       let quota: CodexQuota
       try {
@@ -579,9 +593,11 @@ export class QuotaGuard {
       } catch {
         quota = { state: 'unavailable' }
       }
-      if (this.disposed || !this.config.enabled) return
+      if (this.disposed || !this.config.enabled || token !== this.refreshToken) return
       this.applyQuota(quota, Date.now())
-    })().finally(() => { this.refreshing = null })
+    })().finally(() => {
+      if (token === this.refreshToken) this.refreshing = null
+    })
     return this.refreshing
   }
 

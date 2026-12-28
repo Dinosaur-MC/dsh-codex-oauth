@@ -56,8 +56,9 @@ return the stored grant or its access and refresh tokens.
 Treat the device code, authorization link and callback URL as sensitive. Do not
 share them in screenshots or paste them into issues, chats or logs.
 
-`quota()` returns the shared host snapshot (refreshing it when the five-minute
-TTL or a window reset has expired), and `cachedQuota()` returns that snapshot or
+`quota()` returns the shared host snapshot (refreshing it when the effective
+TTL — five minutes by default, or 60 seconds while active near a threshold — or
+a window reset has expired), and `cachedQuota()` returns that snapshot or
 null without starting a request so the UI can paint cached values first. The
 payload contains only a state, the check time, and the kind, remaining
 percentage, duration and reset time of each available standard window. `refreshQuota()` asks for a forced refresh of the same source

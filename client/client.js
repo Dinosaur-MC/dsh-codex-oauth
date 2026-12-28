@@ -136,6 +136,9 @@ window.__ModuleLoader__.load({
 				unsaved
 			};
 			let timer;
+			let inFlight = false;
+			let queuedForce = false;
+			let readyObservedAt = 0;
 			function publish(next) {
 				snapshot = next;
 				view = {
@@ -169,7 +172,13 @@ window.__ModuleLoader__.load({
 				}, Math.max(500, delay));
 			}
 			async function refresh(force = false) {
-				if (snapshot.busy || !listeners.size) return;
+				if (!listeners.size) return;
+				if (inFlight) {
+					if (force) queuedForce = true;
+					return;
+				}
+				if (force && queuedForce) queuedForce = false;
+				inFlight = true;
 				clearTimeout(timer);
 				const loading = force || snapshot.quota === void 0;
 				const pending = {
@@ -177,21 +186,32 @@ window.__ModuleLoader__.load({
 					busy: loading
 				};
 				publish(pending);
-				const quota = await (force ? readFresh() : read()).catch(() => ({ state: "unavailable" }));
-				if (snapshot !== pending || !listeners.size) return;
+				let quota;
+				try {
+					quota = await (force ? readFresh() : read()).catch(() => ({ state: "unavailable" }));
+				} finally {
+					inFlight = false;
+				}
+				if (snapshot !== pending || !listeners.size) {
+					queuedForce = false;
+					return;
+				}
+				if (quota.state === "ready") readyObservedAt = Date.now();
 				schedule(quota);
 				publish({
 					quota,
 					busy: false
 				});
+				if (queuedForce && listeners.size) {
+					queuedForce = false;
+					refresh(true);
+				}
 			}
-			/** Whether an incoming snapshot is newer than the one already displayed. */
+			/** Whether an incoming snapshot should replace the one already displayed. */
 			function isNewer(candidate, current) {
 				if (current === void 0) return true;
 				if (candidate.state === "ready" && current.state === "ready") return candidate.checkedAt > current.checkedAt;
-				if (candidate.state === "ready") return true;
-				if (current.state === "ready") return false;
-				return false;
+				return true;
 			}
 			async function start() {
 				if (readCache) {
@@ -205,6 +225,7 @@ window.__ModuleLoader__.load({
 					if (cached !== null && cached !== void 0) {
 						const current = snapshot.quota;
 						const chosen = current !== void 0 && !isNewer(cached, current) ? current : cached;
+						if (chosen.state === "ready") readyObservedAt = Date.now();
 						schedule(chosen);
 						publish({
 							quota: chosen,
@@ -245,13 +266,20 @@ window.__ModuleLoader__.load({
 					}
 				};
 			}
-			/** Adopt a newer snapshot carried by a status poll; never starts a request. */
-			function sync(quota) {
+			/**
+			* Adopt a newer snapshot carried by a status poll; never starts a request.
+			* @param quota - snapshot carried by the status reply.
+			* @param requestedAt - when that status request started; a non-ready reply
+			*   older than the last locally observed ready snapshot is ignored.
+			*/
+			function sync(quota, requestedAt = Date.now()) {
 				if (quota === null || quota === void 0 || snapshot.busy) return;
 				const current = snapshot.quota;
+				if (quota.state !== "ready" && current?.state === "ready" && readyObservedAt > requestedAt) return;
 				if (current !== void 0 && current.state === quota.state) {
 					if (current.state !== "ready" || quota.state !== "ready" || quota.checkedAt <= current.checkedAt) return;
 				}
+				if (quota.state === "ready") readyObservedAt = Date.now();
 				if (listeners.size) schedule(quota);
 				publish({
 					quota,
@@ -260,6 +288,8 @@ window.__ModuleLoader__.load({
 			}
 			function authChanged(signedIn) {
 				clearTimeout(timer);
+				readyObservedAt = 0;
+				queuedForce = false;
 				if (!signedIn) {
 					publish({
 						quota: { state: "signedOut" },
@@ -590,6 +620,7 @@ window.__ModuleLoader__.load({
 			const [copied, setCopied] = (0, react.useState)("");
 			const [busy, setBusy] = (0, react.useState)(false);
 			const mounted = (0, react.useRef)(true);
+			const statusSeq = (0, react.useRef)(0);
 			(0, react.useEffect)(() => {
 				mounted.current = true;
 				console.info("[dsh-codex-oauth] card mounted in its settings section");
@@ -608,11 +639,13 @@ window.__ModuleLoader__.load({
 					return null;
 				}
 				if (mounted.current) setRemote("ready");
+				const request = ++statusSeq.current;
+				const requestedAt = Date.now();
 				try {
 					const next = unwrap(await api.status());
-					if (mounted.current) {
+					if (mounted.current && request === statusSeq.current) {
 						setStatus(next);
-						store.sync(next.quota ?? null);
+						store.sync(next.quota ?? null, requestedAt);
 					}
 					return next;
 				} catch (error) {
@@ -702,13 +735,17 @@ window.__ModuleLoader__.load({
 				let timer = null;
 				const tick = async () => {
 					const api = getApi();
-					if (api !== void 0) try {
-						const next = unwrap(await api.status());
-						if (!cancelled && mounted.current) {
-							setStatus(next);
-							store.sync(next.quota ?? null);
-						}
-					} catch {}
+					if (api !== void 0) {
+						const request = ++statusSeq.current;
+						const requestedAt = Date.now();
+						try {
+							const next = unwrap(await api.status());
+							if (!cancelled && mounted.current && request === statusSeq.current) {
+								setStatus(next);
+								store.sync(next.quota ?? null, requestedAt);
+							}
+						} catch {}
+					}
 					if (!cancelled) timer = setTimeout(() => {
 						tick();
 					}, GUARD_POLL_MS);
@@ -780,12 +817,18 @@ window.__ModuleLoader__.load({
 			const signOut = () => {
 				if (!window.confirm(t("signOutConfirm"))) return;
 				run(async (api) => {
-					setStatus(unwrap(await api.signOut()));
+					const next = unwrap(await api.signOut());
+					statusSeq.current += 1;
+					setStatus(next);
+					store.sync(next.quota ?? null, Date.now());
 					setFlash(null);
 				});
 			};
 			const saveGuard = (next) => run(async (api) => {
-				setStatus(unwrap(await api.setGuard(JSON.stringify(next))));
+				const updated = unwrap(await api.setGuard(JSON.stringify(next)));
+				statusSeq.current += 1;
+				setStatus(updated);
+				store.sync(updated.quota ?? null, Date.now());
 				setFlash({
 					tone: "done",
 					text: t("guardSaved")
@@ -989,12 +1032,13 @@ window.__ModuleLoader__.load({
 			const seven = parse(sevenDay);
 			const valid = five !== null && seven !== null;
 			const dirty = enabled !== persisted.enabled || five !== persisted.fiveHourThreshold || seven !== persisted.sevenDayThreshold;
+			const resetDraft = () => {
+				setEnabled(persisted.enabled);
+				setFiveHour(String(persisted.fiveHourThreshold));
+				setSevenDay(String(persisted.sevenDayThreshold));
+			};
 			const persist = async (next) => {
-				if (!await onSave(next)) {
-					setEnabled(persisted.enabled);
-					setFiveHour(String(persisted.fiveHourThreshold));
-					setSevenDay(String(persisted.sevenDayThreshold));
-				}
+				if (!await onSave(next)) resetDraft();
 			};
 			(0, react.useEffect)(() => {
 				if (busy || !valid || !dirty) return void 0;
@@ -1027,6 +1071,7 @@ window.__ModuleLoader__.load({
 				});
 			};
 			const reasons = persisted.reasons.map((reason) => t(reason === "fiveHour" ? "guardReasonFiveHour" : reason === "sevenDay" ? "guardReasonSevenDay" : "guardReasonQuotaError"));
+			const hintId = (0, react.useId)();
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
 				className: CodexSignIn_module_css_default.card,
 				"aria-label": t("guardTitle"),
@@ -1047,12 +1092,14 @@ window.__ModuleLoader__.load({
 								className: CodexSignIn_module_css_default.settingTitle,
 								children: t("guardEnable")
 							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								id: hintId,
 								className: CodexSignIn_module_css_default.hint,
 								children: t("guardHint")
 							})]
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
 							checked: enabled,
 							label: t("guardEnable"),
+							describedBy: hintId,
 							disabled: busy || !valid,
 							onChange: toggle
 						})]
@@ -1072,7 +1119,10 @@ window.__ModuleLoader__.load({
 								value: fiveHour,
 								disabled: busy,
 								"aria-label": t("guardFiveHour"),
-								onChange: (event) => setFiveHour(event.target.value)
+								onChange: (event) => setFiveHour(event.target.value),
+								onBlur: () => {
+									if (!valid) resetDraft();
+								}
 							})]
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
 							className: CodexSignIn_module_css_default.guardField,
@@ -1087,7 +1137,10 @@ window.__ModuleLoader__.load({
 								value: sevenDay,
 								disabled: busy,
 								"aria-label": t("guardSevenDay"),
-								onChange: (event) => setSevenDay(event.target.value)
+								onChange: (event) => setSevenDay(event.target.value),
+								onBlur: () => {
+									if (!valid) resetDraft();
+								}
 							})]
 						})]
 					}),
@@ -1375,23 +1428,29 @@ window.__ModuleLoader__.load({
 			const [guard, setGuard] = (0, react.useState)(null);
 			const [busy, setBusy] = (0, react.useState)(null);
 			const [failure, setFailure] = (0, react.useState)(null);
+			const seq = (0, react.useRef)(0);
+			const acting = (0, react.useRef)(false);
 			(0, react.useEffect)(() => {
 				let disposed = false;
 				let timer;
 				let active = false;
 				const poll = async () => {
-					if (!(typeof document !== "undefined" && document.visibilityState === "hidden")) {
+					if (!(typeof document !== "undefined" && document.visibilityState === "hidden") && !acting.current) {
 						const api = getApi();
-						if (api !== void 0) try {
-							const next = unwrap(await api.status());
-							if (!disposed) {
-								store.sync(next.quota);
-								const nextGuard = next.guard ?? null;
-								setGuard(nextGuard);
-								setFailure(null);
-								active = nextGuard?.enabled === true;
-							}
-						} catch {}
+						if (api !== void 0) {
+							const request = ++seq.current;
+							const requestedAt = Date.now();
+							try {
+								const next = unwrap(await api.status());
+								if (!disposed && request === seq.current && !acting.current) {
+									store.sync(next.quota, requestedAt);
+									const nextGuard = next.guard ?? null;
+									setGuard(nextGuard);
+									setFailure(null);
+									active = nextGuard?.enabled === true;
+								}
+							} catch {}
+						}
 					}
 					if (!disposed) timer = setTimeout(() => {
 						poll();
@@ -1405,15 +1464,20 @@ window.__ModuleLoader__.load({
 			}, [getApi, store]);
 			const act = async (action) => {
 				const api = getApi();
-				if (api === void 0 || busy !== null) return;
+				if (api === void 0 || busy !== null || acting.current) return;
+				acting.current = true;
+				seq.current += 1;
 				setBusy(action);
 				setFailure(null);
 				try {
 					const value = unwrap(action === "cancel" ? await api.cancelGuardWaiting() : await api.resumeGuard());
+					seq.current += 1;
+					store.sync(value.quota, Date.now());
 					setGuard(value.guard ?? null);
 				} catch (error) {
 					setFailure(error instanceof Error && error.message !== "" ? error.message : t("guardActionFailed"));
 				} finally {
+					acting.current = false;
 					setBusy(null);
 				}
 			};
@@ -1559,7 +1623,6 @@ window.__ModuleLoader__.load({
 			guardFiveHour: "5 小时阈值（剩余 %）",
 			guardSevenDay: "7 天阈值（剩余 %）",
 			guardHint: "剩余额度达到或低于阈值时暂停新的 Codex 请求；额度重置或恢复到阈值以上后自动接续。暂停期间至少每小时重新检查一次额度，因此重置提前时会更早接续。已经在进行的请求不会被中断。阈值设为 0% 时，根据模型请求返回的额度耗尽错误识别。",
-			guardSave: "保存自动接续设置",
 			guardSaved: "自动接续设置已保存。",
 			guardPaused: "已暂停，等待额度重置",
 			guardIdle: "未暂停",
@@ -1641,7 +1704,6 @@ window.__ModuleLoader__.load({
 			guardFiveHour: "5-hour threshold (remaining %)",
 			guardSevenDay: "7-day threshold (remaining %)",
 			guardHint: "New Codex requests pause when remaining quota reaches or falls below a threshold, and resume automatically after the quota resets or recovers above it. While paused, quota is re-checked at least hourly so an earlier reset resumes sooner. In-flight requests are not interrupted. At 0%, quota-exhaustion errors returned by model requests are the trigger.",
-			guardSave: "Save auto-resume settings",
 			guardSaved: "Auto-resume settings saved.",
 			guardPaused: "Paused until quota resets",
 			guardIdle: "Not paused",

@@ -4,7 +4,7 @@
  *
  * @module dsh-codex-oauth/client/GuardBanner
  */
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { unwrap, type CodexApi } from './api.ts'
 import type { MessageKey } from './locales.ts'
@@ -25,6 +25,8 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
   const [guard, setGuard] = useState<GuardView | null>(null)
   const [busy, setBusy] = useState<'cancel' | 'resume' | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const seq = useRef(0)
+  const acting = useRef(false)
 
   useEffect(() => {
     let disposed = false
@@ -32,13 +34,15 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
     let active = false
     const poll = async (): Promise<void> => {
       const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
-      if (!hidden) {
+      if (!hidden && !acting.current) {
         const api = getApi()
         if (api !== undefined) {
+          const request = ++seq.current
+          const requestedAt = Date.now()
           try {
             const next = unwrap(await api.status())
-            if (!disposed) {
-              store.sync((next as { quota?: CodexQuota | null }).quota)
+            if (!disposed && request === seq.current && !acting.current) {
+              store.sync((next as { quota?: CodexQuota | null }).quota, requestedAt)
               const nextGuard = (next as { guard?: GuardView }).guard ?? null
               setGuard(nextGuard)
               setFailure(null)
@@ -60,7 +64,9 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
 
   const act = async (action: 'cancel' | 'resume'): Promise<void> => {
     const api = getApi()
-    if (api === undefined || busy !== null) return
+    if (api === undefined || busy !== null || acting.current) return
+    acting.current = true
+    seq.current += 1
     setBusy(action)
     setFailure(null)
     try {
@@ -68,10 +74,13 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
         ? await api.cancelGuardWaiting()
         : await api.resumeGuard()
       const value = unwrap(next)
+      seq.current += 1
+      store.sync((value as { quota?: CodexQuota | null }).quota, Date.now())
       setGuard((value as { guard?: GuardView }).guard ?? null)
     } catch (error) {
       setFailure(error instanceof Error && error.message !== '' ? error.message : t('guardActionFailed'))
     } finally {
+      acting.current = false
       setBusy(null)
     }
   }

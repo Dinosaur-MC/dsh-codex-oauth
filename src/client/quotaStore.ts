@@ -34,6 +34,11 @@ export function createQuotaStore(
   let unsaved = false
   let view = { ...snapshot, colors, unsaved }
   let timer: ReturnType<typeof setTimeout> | undefined
+  let inFlight = false
+  let queuedForce = false
+  // Local observation time of the last ready snapshot: lets a status reply
+  // generated before that snapshot avoid rolling the UI back to a non-ready state.
+  let readyObservedAt = 0
 
   function publish(next: Snapshot) {
     snapshot = next
@@ -66,27 +71,45 @@ export function createQuotaStore(
   }
 
   async function refresh(force = false) {
-    if (snapshot.busy || !listeners.size) return
+    if (!listeners.size) return
+    if (inFlight) {
+      if (force) queuedForce = true
+      return
+    }
+    if (force && queuedForce) queuedForce = false
+    inFlight = true
     clearTimeout(timer)
     // Automatic refreshes keep existing values visible; only an explicit
     // refresh or a first load without a snapshot shows a loading state.
     const loading = force || snapshot.quota === undefined
     const pending = { quota: snapshot.quota, busy: loading }
     publish(pending)
-    const quota = await (force ? readFresh() : read()).catch(() => ({ state: 'unavailable' } as const))
+    let quota: CodexQuota
+    try {
+      quota = await (force ? readFresh() : read()).catch(() => ({ state: 'unavailable' } as const))
+    } finally {
+      inFlight = false
+    }
     // Signing out or removing the last view invalidates this request.
-    if (snapshot !== pending || !listeners.size) return
+    if (snapshot !== pending || !listeners.size) {
+      queuedForce = false
+      return
+    }
+    if (quota.state === 'ready') readyObservedAt = Date.now()
     schedule(quota)
     publish({ quota, busy: false })
+    if (queuedForce && listeners.size) {
+      queuedForce = false
+      void refresh(true)
+    }
   }
 
-  /** Whether an incoming snapshot is newer than the one already displayed. */
+  /** Whether an incoming snapshot should replace the one already displayed. */
   function isNewer(candidate: CodexQuota, current: CodexQuota | undefined): boolean {
     if (current === undefined) return true
     if (candidate.state === 'ready' && current.state === 'ready') return candidate.checkedAt > current.checkedAt
-    if (candidate.state === 'ready') return true
-    if (current.state === 'ready') return false
-    return false
+    // The fresh host cache read is authoritative for non-ready transitions.
+    return true
   }
 
   async function start() {
@@ -98,6 +121,7 @@ export function createQuotaStore(
       if (cached !== null && cached !== undefined) {
         const current = snapshot.quota
         const chosen = current !== undefined && !isNewer(cached, current) ? current : cached
+        if (chosen.state === 'ready') readyObservedAt = Date.now()
         schedule(chosen)
         publish({ quota: chosen, busy: false })
         return
@@ -140,19 +164,28 @@ export function createQuotaStore(
     }
   }
 
-  /** Adopt a newer snapshot carried by a status poll; never starts a request. */
-  function sync(quota: CodexQuota | null | undefined): void {
+  /**
+   * Adopt a newer snapshot carried by a status poll; never starts a request.
+   * @param quota - snapshot carried by the status reply.
+   * @param requestedAt - when that status request started; a non-ready reply
+   *   older than the last locally observed ready snapshot is ignored.
+   */
+  function sync(quota: CodexQuota | null | undefined, requestedAt: number = Date.now()): void {
     if (quota === null || quota === undefined || snapshot.busy) return
     const current = snapshot.quota
+    if (quota.state !== 'ready' && current?.state === 'ready' && readyObservedAt > requestedAt) return
     if (current !== undefined && current.state === quota.state) {
       if (current.state !== 'ready' || quota.state !== 'ready' || quota.checkedAt <= current.checkedAt) return
     }
+    if (quota.state === 'ready') readyObservedAt = Date.now()
     if (listeners.size) schedule(quota)
     publish({ quota, busy: false })
   }
 
   function authChanged(signedIn: boolean) {
     clearTimeout(timer)
+    readyObservedAt = 0
+    queuedForce = false
     if (!signedIn) {
       publish({ quota: { state: 'signedOut' }, busy: false })
       return

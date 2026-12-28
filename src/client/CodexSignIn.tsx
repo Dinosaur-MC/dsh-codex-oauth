@@ -87,6 +87,8 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
   const [copied, setCopied] = useState('')
   const [busy, setBusy] = useState(false)
   const mounted = useRef(true)
+  // Monotonic request sequence: only the newest status reply may replace state.
+  const statusSeq = useRef(0)
 
   useEffect(() => {
     mounted.current = true
@@ -111,11 +113,13 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
       return null
     }
     if (mounted.current) setRemote('ready')
+    const request = ++statusSeq.current
+    const requestedAt = Date.now()
     try {
       const next = unwrap(await api.status())
-      if (mounted.current) {
+      if (mounted.current && request === statusSeq.current) {
         setStatus(next)
-        store.sync(next.quota ?? null)
+        store.sync(next.quota ?? null, requestedAt)
       }
       return next
     } catch (error) {
@@ -196,11 +200,13 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
     const tick = async (): Promise<void> => {
       const api = getApi()
       if (api !== undefined) {
+        const request = ++statusSeq.current
+        const requestedAt = Date.now()
         try {
           const next = unwrap(await api.status())
-          if (!cancelled && mounted.current) {
+          if (!cancelled && mounted.current && request === statusSeq.current) {
             setStatus(next)
-            store.sync(next.quota ?? null)
+            store.sync(next.quota ?? null, requestedAt)
           }
         } catch {
           // A transient poll failure leaves the last known guard state visible.
@@ -270,13 +276,19 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
   const signOut = (): void => {
     if (!window.confirm(t('signOutConfirm'))) return
     void run(async (api) => {
-      setStatus(unwrap(await api.signOut()))
+      const next = unwrap(await api.signOut())
+      statusSeq.current += 1
+      setStatus(next)
+      store.sync(next.quota ?? null, Date.now())
       setFlash(null)
     })
   }
 
   const saveGuard = (next: GuardConfig): Promise<boolean> => run(async (api) => {
-    setStatus(unwrap(await api.setGuard(JSON.stringify(next))))
+    const updated = unwrap(await api.setGuard(JSON.stringify(next)))
+    statusSeq.current += 1
+    setStatus(updated)
+    store.sync(updated.quota ?? null, Date.now())
     setFlash({ tone: 'done', text: t('guardSaved') })
   })
 
@@ -444,15 +456,16 @@ function GuardPanel({ guard: persisted, busy, onSave, t }: {
   const dirty = enabled !== persisted.enabled
     || five !== persisted.fiveHourThreshold
     || seven !== persisted.sevenDayThreshold
+  const resetDraft = (): void => {
+    setEnabled(persisted.enabled)
+    setFiveHour(String(persisted.fiveHourThreshold))
+    setSevenDay(String(persisted.sevenDayThreshold))
+  }
   // Match the color switch: changes apply automatically. The switch saves
   // immediately; numeric edits settle briefly and then save when valid.
   const persist = async (next: GuardConfig): Promise<void> => {
     const ok = await onSave(next)
-    if (!ok) {
-      setEnabled(persisted.enabled)
-      setFiveHour(String(persisted.fiveHourThreshold))
-      setSevenDay(String(persisted.sevenDayThreshold))
-    }
+    if (!ok) resetDraft()
   }
   useEffect(() => {
     if (busy || !valid || !dirty) return undefined
@@ -471,6 +484,7 @@ function GuardPanel({ guard: persisted, busy, onSave, t }: {
       : reason === 'sevenDay' ? 'guardReasonSevenDay'
         : 'guardReasonQuotaError',
   ))
+  const hintId = useId()
   return <section className={styles.card} aria-label={t('guardTitle')}>
     <div className={styles.quotaHead}>
       <strong>{t('guardTitle')}</strong>
@@ -483,11 +497,12 @@ function GuardPanel({ guard: persisted, busy, onSave, t }: {
     <div className={styles.settingRow}>
       <div className={styles.settingText}>
         <span className={styles.settingTitle}>{t('guardEnable')}</span>
-        <span className={styles.hint}>{t('guardHint')}</span>
+        <span id={hintId} className={styles.hint}>{t('guardHint')}</span>
       </div>
       <Switch
         checked={enabled}
         label={t('guardEnable')}
+        describedBy={hintId}
         disabled={busy || !valid}
         onChange={toggle}
       />
@@ -504,6 +519,7 @@ function GuardPanel({ guard: persisted, busy, onSave, t }: {
           disabled={busy}
           aria-label={t('guardFiveHour')}
           onChange={(event) => setFiveHour(event.target.value)}
+          onBlur={() => { if (!valid) resetDraft() }}
         />
       </label>
       <label className={styles.guardField}>
@@ -517,6 +533,7 @@ function GuardPanel({ guard: persisted, busy, onSave, t }: {
           disabled={busy}
           aria-label={t('guardSevenDay')}
           onChange={(event) => setSevenDay(event.target.value)}
+          onBlur={() => { if (!valid) resetDraft() }}
         />
       </label>
     </div>
