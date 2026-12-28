@@ -23,7 +23,7 @@
 
 ```text
 请为我现在使用的 profile 安装并配置这个 DeepSeek Harness 插件：
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.5
 装完做验证。先读那个仓库里的 INSTALL.md。
 
 硬性要求：
@@ -95,17 +95,17 @@ pi-ai 的 ChatGPT OAuth——正是登录写进去的那份授权。
 打开侧边栏 **插件 → 添加插件**，输入：
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.5
 ```
 
-确认来源、安装并启用。核对版本为 `0.1.2-quota.3`。不要在桌面端手改 profile 或用同名 npm 包代替。
+确认来源、安装并启用。核对版本为 `0.1.2-quota.5`。不要在桌面端手改 profile 或用同名 npm 包代替。
 
 ### 由 CLI 管理的 profile → `dsh plugin add`
 
 以下命令仅用于由 CLI 管理的 `web` profile：
 
 ```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.5
 ```
 
 ## 4. 重启

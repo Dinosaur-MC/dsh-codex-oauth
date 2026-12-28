@@ -50,6 +50,8 @@ percentage, duration and reset time of each available standard window.
 Neither upstream error text nor raw responses cross the Remote boundary.
 The `openai-codex` composer ring and the signed-in settings page share quota
 updates. **Test connection** refreshes this same endpoint without a model request.
+The color switch stores only its on/off state in browser local storage, not
+account details or usage data.
 Display conditions are not authorization boundaries. The usage endpoint can change independently
 of OAuth, and quota failure does not block sign-in or model calls.
 

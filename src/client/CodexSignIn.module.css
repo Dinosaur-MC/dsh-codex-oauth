@@ -123,6 +123,45 @@
   gap: 14px 24px;
 }
 
+.colorSetting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
+  cursor: pointer;
+}
+.colorSetting > span { display: grid; gap: 2px; }
+.colorSetting input {
+  appearance: none;
+  flex: none;
+  box-sizing: border-box;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--dsw-alias-state-idle-primary);
+  cursor: pointer;
+}
+.colorSetting input::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.colorSetting input:checked { background: var(--dsw-alias-brand-primary); }
+.colorSetting input:checked::before { transform: translateX(14px); }
+.colorSetting input:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 3px; }
+@media (forced-colors: active) {
+  .colorSetting input { appearance: auto; }
+  .colorSetting input::before { display: none; }
+}
+
 .device {
   display: flex;
   flex-direction: column;

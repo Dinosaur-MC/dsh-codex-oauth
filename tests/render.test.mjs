@@ -269,12 +269,43 @@ test('quota follows the next provider, shows both windows and refreshes on deman
   await view.click(view.buttons()[1])
   assert.equal(count, 2)
   assert.equal(view.buttons()[0].textContent, '0%')
-  assert.equal(trigger.dataset.low, 'true')
+  assert.equal(trigger.dataset.tone, 'neutral')
   await view.update(slot('openai-codex-other'))
   assert.equal(view.html(), '')
 })
 
-test('the ring prefers five hours by duration, otherwise keeps the lowest remaining window', async () => {
+test('a 99% weekly quota styles the actual ring and number independently of button color, open or closed', async (t) => {
+  const key = 'dsh-codex-oauth.quotaColors'
+  window.localStorage.setItem(key, '1')
+  t.after(() => window.localStorage.removeItem(key))
+  const slot = await quotaSlot(async () => ({ ok: true, value: {
+    state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'secondary', remaining: 99, durationSeconds: 604800, resetsAt: null },
+    ],
+  } }))
+  const view = await render(slot('openai-codex'))
+  const trigger = view.buttons()[0]
+  const sheet = document.querySelector('style[data-plugin-css="dsh-codex-oauth/CodexQuotaButton.module.css"]').sheet
+  const hasRule = (node, property, value) => [...sheet.cssRules].some((rule) =>
+    rule.selectorText && node.matches(rule.selectorText) && rule.style.getPropertyValue(property).trim() === value)
+  for (const open of [false, true, false]) {
+    if (trigger.getAttribute('aria-expanded') !== String(open)) await view.click(trigger)
+    assert.equal(trigger.getAttribute('aria-expanded'), String(open))
+    assert.ok(hasRule(trigger, '--quota-color', 'var(--dsw-alias-state-success-primary)'))
+    const label = trigger.querySelector('span')
+    assert.equal(label.textContent, '99%')
+    assert.ok(hasRule(label, 'color', 'var(--quota-color)'))
+    const circles = trigger.querySelectorAll('circle')
+    assert.equal(circles.length, 2)
+    for (const circle of circles) assert.ok(hasRule(circle, 'stroke', 'var(--quota-color)'))
+    if (open) assert.equal(view.container.querySelector('[role=dialog] [data-tone]').dataset.tone, trigger.dataset.tone)
+  }
+  await view.update(null)
+})
+
+test('the ring prefers five hours by duration, otherwise keeps the lowest remaining window', async (t) => {
+  window.localStorage.setItem('dsh-codex-oauth.quotaColors', '1')
+  t.after(() => window.localStorage.removeItem('dsh-codex-oauth.quotaColors'))
   let durationSeconds = 18000
   const slot = await quotaSlot(async () => ({ ok: true, value: {
     state: 'ready', checkedAt: Date.now(), windows: [
@@ -285,13 +316,13 @@ test('the ring prefers five hours by duration, otherwise keeps the lowest remain
   const view = await render(slot('openai-codex'))
   const trigger = view.buttons()[0]
   assert.equal(trigger.textContent, '91%')
-  assert.equal(trigger.dataset.low, 'false')
+  assert.equal(trigger.dataset.tone, 'high')
   durationSeconds = null
   await view.click(trigger)
   await view.click(view.buttons()[1])
   assert.equal(trigger.textContent, '7%')
   assert.equal(trigger.title, 'quota · 7day 7%')
-  assert.equal(trigger.dataset.low, 'true')
+  assert.equal(trigger.dataset.tone, 'low')
   await view.update(null)
 })
 
@@ -362,6 +393,75 @@ test('settings and the ring share quota, including a fresh connection test and i
   await toolbar.update(null)
   await act(async () => t.mock.timers.tick(600000))
   assert.equal(calls, 3)
+})
+
+test('usage colors sync across views, respect boundaries and survive a refresh in flight', async (t) => {
+  const key = 'dsh-codex-oauth.quotaColors'
+  t.after(() => window.localStorage.removeItem(key))
+  const pending = Promise.withResolvers()
+  const result = (primary, secondary) => ({ ok: true, value: { state: 'ready', checkedAt: Date.now(), windows: [
+    { kind: 'primary', remaining: primary, durationSeconds: 18000, resetsAt: null },
+    { kind: 'secondary', remaining: secondary, durationSeconds: 604800, resetsAt: null },
+  ] } })
+  let calls = 0
+  const api = {
+    ...apiReturning(status({ signedIn: true })),
+    quota: async () => ++calls === 2 ? pending.promise : result(51, 21),
+  }
+  const slots = await mountSlots(api)
+  const card = await render(slots.find((s) => s.options.name === 'settings.section').component({}))
+  const Portal = ({ children }) => children
+  const toolbar = await render(slots.find((s) => s.options.id === 'codex-quota').component({
+    sessionId: 'one', useDocumentPortal: () => Portal, useProjection: () => true,
+  }))
+  const trigger = toolbar.buttons()[0]
+  await toolbar.click(trigger)
+  const toggle = card.container.querySelector('input[role=switch]')
+  assert.equal(toggle.checked, false)
+  assert.equal(document.getElementById(toggle.getAttribute('aria-describedby')).textContent, 'quotaColorsHint')
+  const check = (primary, secondary) => {
+    assert.equal(trigger.dataset.tone, primary)
+    for (const view of [card, toolbar]) {
+      const rows = view.container.querySelectorAll('div[data-tone]')
+      assert.deepEqual([...rows].map((row) => row.dataset.tone), [primary, secondary])
+    }
+  }
+  check('neutral', 'neutral')
+  await card.click(toggle)
+  check('high', 'medium')
+  assert.equal(calls, 1)
+  await toolbar.click(toolbar.buttons()[1])
+  await card.click(toggle)
+  check('neutral', 'neutral')
+  await act(async () => pending.resolve(result(50, 20)))
+  assert.equal(trigger.textContent, '50%')
+  check('neutral', 'neutral')
+  await card.click(toggle)
+  check('medium', 'low')
+  assert.equal(calls, 2)
+  await card.update(null)
+  await toolbar.update(null)
+  const reloaded = await render(await mountCard(api))
+  assert.equal(reloaded.container.querySelector('[role=switch]').checked, true)
+  await reloaded.update(null)
+})
+
+test('blocked local storage defaults to neutral and allows a page-only color switch', async (t) => {
+  const blocked = () => { throw new Error('storage unavailable') }
+  t.mock.method(window.Storage.prototype, 'getItem', blocked)
+  t.mock.method(window.Storage.prototype, 'setItem', blocked)
+  const card = await render(await mountCard({
+    ...apiReturning(status({ signedIn: true })),
+    quota: async () => ({ ok: true, value: { state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'secondary', remaining: 0, durationSeconds: 604800, resetsAt: null },
+    ] } }),
+  }))
+  const row = card.container.querySelector('[data-tone]')
+  assert.equal(row.dataset.tone, 'neutral')
+  await card.click(card.container.querySelector('[role=switch]'))
+  assert.equal(row.dataset.tone, 'low')
+  assert.match(card.text(), /colorUnsaved/)
+  await card.update(null)
 })
 
 test('connection failures keep the account usable, hide raw errors and allow retry', async () => {

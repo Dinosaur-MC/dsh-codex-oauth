@@ -16,6 +16,9 @@ export const NS = 'codex-oauth'
 export const zh = {
   nav: 'Codex 登录',
   quota: 'Codex 剩余额度',
+  quotaColors: '颜色随用量变化',
+  quotaColorsHint: '剩余超过 50% 为绿色，降至 50% 变橙，降至 20% 变红。',
+  colorUnsaved: '无法保存颜色设置，本次选择仅在当前页面生效。',
   testConnection: '测试连接',
   testHint: '测试仅查询额度，不发送模型请求。',
   testing: '正在测试连接…',
@@ -82,6 +85,9 @@ export const zh = {
 export const en = {
   nav: 'Codex sign-in',
   quota: 'Codex remaining quota',
+  quotaColors: 'Color by usage',
+  quotaColorsHint: 'Green above 50% remaining, orange at 50%, red at 20% or less.',
+  colorUnsaved: 'Could not save this setting. It applies only to the current page.',
   testConnection: 'Test connection',
   testHint: 'The test checks quota without sending a model request.',
   testing: 'Testing connection…',

@@ -23,7 +23,7 @@ You can also ask a Harness agent to help with installation:
 
 ```text
 Install and set up the DeepSeek Harness plugin at
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3 for the profile I am running,
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.5 for the profile I am running,
 then verify it. Read INSTALL.en.md in that repository first.
 
 Ground rules:
@@ -99,17 +99,17 @@ Upstream and the fork share a package name. Check the existing source and versio
 In **Plugins → Add plugin**, enter:
 
 ```text
-github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
+github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.5
 ```
 
-Confirm the source, install and enable it, then check for version `0.1.2-quota.3`. Do not edit the Desktop profile manually or substitute an npm package with the same name.
+Confirm the source, install and enable it, then check for version `0.1.2-quota.5`. Do not edit the Desktop profile manually or substitute an npm package with the same name.
 
 ### CLI-managed profiles → `dsh plugin add`
 
 For the CLI-managed `web` profile only:
 
 ```sh
-dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.3
+dsh plugin --profile web add github:zc1378273677-create/dsh-codex-oauth#v0.1.2-quota.5
 ```
 
 ## 4. Restart

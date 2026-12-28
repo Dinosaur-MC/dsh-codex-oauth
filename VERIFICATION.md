@@ -1,5 +1,14 @@
 # VERIFICATION
 
+## Optional quota colors - 0.1.2-quota.5
+
+`tests/render.test.mjs` checks the default neutral state, the 50% and 20%
+thresholds, switching during a refresh, persistence and unavailable storage.
+The 99% weekly-only case checks that the bundled CSS targets the ring strokes
+and number directly with the popover open and closed. This checks CSS rules,
+not visual contrast in the running desktop app. The user-provided screenshots
+show the enabled switch and matching green ring, percentage and bar at 99%.
+
 ## Settings quota and connection test - 0.1.2-quota.3
 
 The settings page and composer share one quota request and refresh timer. The ring

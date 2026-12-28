@@ -45,19 +45,24 @@ function countdown(at: number | null, now: number, t: Translate) {
   return `${t('resetsIn')} ${days ? `${days}${t('day')} ` : ''}${clock}`
 }
 
-export function QuotaWindows({ windows, t }: { windows: readonly QuotaWindow[]; t: Translate }) {
+function quotaTone(remaining: number | null, colors: boolean) {
+  if (!colors || remaining === null) return 'neutral'
+  return remaining <= 20 ? 'low' : remaining <= 50 ? 'medium' : 'high'
+}
+
+export function QuotaWindows({ windows, t, colors }: { windows: readonly QuotaWindow[]; t: Translate; colors: boolean }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <>{windows.map((w) => <div key={w.kind} className={styles.window}>
+  return <>{windows.map((w) => <div key={w.kind} className={styles.window} data-tone={quotaTone(w.remaining, colors)}>
     <div className={styles.row}>
       <span>{windowLabel(w, t)}</span>
       <strong>{t('remaining')} {w.remaining}%</strong>
     </div>
     <div className={styles.track} aria-hidden="true">
-      <div data-low={w.remaining <= 10} style={{ width: `${w.remaining}%` }} />
+      <div style={{ width: `${w.remaining}%` }} />
     </div>
     <div className={styles.note}>{countdown(w.resetsAt, now, t)}</div>
   </div>)}</>
@@ -65,7 +70,7 @@ export function QuotaWindows({ windows, t }: { windows: readonly QuotaWindow[]; 
 
 function Quota(props: Props & { Portal: Portal }) {
   const { t, Portal } = props
-  const { ready, error, busy, refresh } = useQuota(props.store)
+  const { ready, error, busy, refresh, colors } = useQuota(props.store)
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   // The host portal may attach its children in a later commit than the trigger.
@@ -111,13 +116,13 @@ function Quota(props: Props & { Portal: Portal }) {
   }, [open, card])
 
   return <>
-    <button type="button" ref={trigger} className={styles.trigger} data-low={left !== null && left <= 10}
+    <button type="button" ref={trigger} className={styles.trigger} data-tone={quotaTone(left, colors)}
       title={title} aria-label={title} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
-      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" strokeWidth="2" aria-hidden="true">
         <circle cx="8" cy="8" r="6" opacity=".22" />
         <circle cx="8" cy="8" r="6" pathLength="100" strokeDasharray={`${left ?? 0} 100`} transform="rotate(-90 8 8)" />
       </svg>
-      {label}
+      <span>{label}</span>
     </button>
     {open && <Portal onKeyDownCapture={(event) => {
       if (event.key !== 'Escape') return
@@ -133,7 +138,7 @@ function Quota(props: Props & { Portal: Portal }) {
             {t(busy ? 'refreshing' : 'refresh')}
           </button>
         </div>
-        {ready && <QuotaWindows windows={ready.windows} t={t} />}
+        {ready && <QuotaWindows windows={ready.windows} t={t} colors={colors} />}
         <div className={styles.note} role="status">
           {busy ? <progress aria-label={t('refreshing')} /> : ready
             ? `${t('refreshed')} ${new Date(ready.checkedAt).toLocaleTimeString()}`
