@@ -67,13 +67,14 @@ records for DSH 0.2/0.3 and do not describe this build.
   `cancelGuardWaiting`, and the settings switch control. A conversation
   `conversation.input.dock` banner shows the pause, waiting count and actions;
   `tests/render.test.mjs` covers its controls and the guard tests cover manual
-  resume/cancel waits and the hourly re-check that detects an earlier reset.
+  resume/cancel waits, polling-resistant hourly/minute re-checks, manual resume
+  after an error pause, settings persistence failure and iterator cleanup.
 
 **Results**
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **88/88 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **92/92 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference and style-refresh tests, and the quota
   auto-resume gate's threshold/error/gate/persistence/UI tests).

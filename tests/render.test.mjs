@@ -653,7 +653,7 @@ test('quota guard controls save the toggle and independent 5h/7d thresholds', as
   const payloads = []
   const saved = {
     enabled: true, fiveHourThreshold: 12, sevenDayThreshold: 7,
-    paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+    paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1,
   }
   const api = apiReturning(status())
   api.setGuard = async (payload) => {

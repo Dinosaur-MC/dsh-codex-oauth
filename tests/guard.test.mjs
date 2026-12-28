@@ -252,7 +252,11 @@ test('a long pause re-checks quota hourly so an early reset resumes waiting requ
       [Symbol.asyncIterator]().next()
     await flush()
     // The reported reset is five hours away, but the check must still run within an hour.
-    t.mock.timers.tick(3_599_999)
+    t.mock.timers.tick(3_000_000)
+    await flush()
+    // Frequent status() polling (the conversation banner does this) must not postpone the check.
+    guard.view()
+    t.mock.timers.tick(599_999)
     await flush()
     assert.equal(reads, 1)
     // A reset card / plan change restores quota before the reported reset time.
@@ -301,6 +305,86 @@ test('a quota-exhaustion finish chunk pauses later Codex requests', async (t) =>
     const released = await pending
     assert.equal(released.value.text, 'later')
     assert.equal(nextCalls, 1)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a pause without a reset time retries every minute even while status is polled', async (t) => {
+  const start = 2_400_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let quotaValue = quota(5, 80, null, null)
+  let reads = 0
+  const guard = new QuotaGuard(async () => { reads += 1; return quotaValue }, {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, true)
+    assert.equal(guard.view().resumeAt, null)
+    const pending = guard.wrap({ provider: 'openai-codex' }, () => streamText('retried'))
+      [Symbol.asyncIterator]().next()
+    await flush()
+    t.mock.timers.tick(30_000)
+    await flush()
+    // Frequent status() polling must not postpone the one-minute retry.
+    guard.view()
+    t.mock.timers.tick(100)
+    await flush()
+    assert.equal(reads, 1)
+    quotaValue = quota(100, 80, null, null)
+    t.mock.timers.tick(29_901)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+    assert.equal(guard.view().paused, false)
+    assert.equal((await pending).value.text, 'retried')
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('manual resume dismisses an error pause without disabling later quota-error pauses', async (t) => {
+  const start = 2_500_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const guard = new QuotaGuard(async () => quota(50, 80, start + 3_600_000, start + 7_200_000), {
+    enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
+  })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, false)
+    guard.noteFailure({ code: 'QUOTA', message: 'quota exhausted' })
+    assert.equal(guard.view().paused, true)
+    assert.deepEqual(guard.view().reasons, ['quotaError'])
+    guard.resumeNow()
+    assert.equal(guard.view().paused, false)
+    guard.noteFailure({ code: 'QUOTA', message: 'quota exhausted' })
+    const view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['quotaError'])
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('ending a paused iterator before its first next() does not wait or start the inner stream', async (t) => {
+  const start = 2_600_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const guard = new QuotaGuard(async () => quota(5, 80, start + 3_600_000, start + 7_200_000), {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    let nextCalls = 0
+    const wrapped = guard.wrap({ provider: 'openai-codex' }, () => {
+      nextCalls += 1
+      return streamText('never')
+    })
+    const iterator = wrapped[Symbol.asyncIterator]()
+    const result = await iterator.return()
+    assert.equal(result.done, true)
+    assert.equal(nextCalls, 0)
+    assert.equal(guard.view().waiting, 0)
   } finally {
     guard.dispose()
   }

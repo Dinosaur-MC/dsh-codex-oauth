@@ -448,7 +448,7 @@ function GuardPanel({ guard, busy, onSave, t }: {
       <strong>{t('guardTitle')}</strong>
       <span role="status" className={persisted.paused ? styles.error : styles.notice}>
         {persisted.paused
-          ? `${t('guardPaused')}${reasons.length > 0 ? `（${reasons.join(' / ')}）` : ''}${persisted.resumeAt !== null ? ` · ${t('guardResumeAt')} ${new Date(persisted.resumeAt).toLocaleString()}` : ''}`
+          ? `${t('guardPaused')}${reasons.length > 0 ? ` (${reasons.join(' / ')})` : ''}${persisted.resumeAt !== null ? ` · ${t('guardResumeAt')} ${new Date(persisted.resumeAt).toLocaleString()}` : ''}`
           : t('guardIdle')}
       </span>
     </div>

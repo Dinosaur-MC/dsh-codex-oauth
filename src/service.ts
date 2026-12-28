@@ -448,12 +448,13 @@ export class CodexAuthService extends TypertRemoteService {
       parsed = null
     }
     if (parsed === null) throw new Error('自动接续设置无效：需要布尔开关和 0–100 的阈值')
-    this.guard.configure(parsed)
     try {
       saveGuardConfig(parsed)
     } catch (error) {
       console.warn('[dsh-codex-oauth] could not persist quota guard settings', error)
+      throw new Error('自动接续设置保存失败，请检查 DSH 配置目录是否可写')
     }
+    this.guard.configure(parsed)
     return this.status()
   }
 

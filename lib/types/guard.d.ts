@@ -59,6 +59,8 @@ export declare class QuotaGuard {
     private pause;
     private errorPauseUntil;
     private nextRefreshAt;
+    /** Absolute deadline of the hourly paused re-check; polling status() must not postpone it. */
+    private nextPauseCheckAt;
     private timer;
     private readonly waiters;
     private refreshing;

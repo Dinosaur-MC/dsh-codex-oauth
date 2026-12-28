@@ -11,7 +11,8 @@ import type { MessageKey } from './locales.ts'
 import type { GuardView } from '../wire.ts'
 import styles from './GuardBanner.module.css'
 
-const POLL_MS = 2000
+const POLL_ACTIVE_MS = 2000
+const POLL_IDLE_MS = 5000
 
 export interface GuardBannerProps {
   readonly getApi: () => CodexApi | undefined
@@ -26,17 +27,26 @@ export function GuardBanner({ getApi, t }: GuardBannerProps): ReactElement | nul
   useEffect(() => {
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | undefined
+    let active = false
     const poll = async (): Promise<void> => {
-      const api = getApi()
-      if (api !== undefined) {
-        try {
-          const next = unwrap(await api.status())
-          if (!disposed) setGuard((next as { guard?: GuardView }).guard ?? null)
-        } catch {
-          // Keep the last known state; a transient host failure must not hide the banner.
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'
+      if (!hidden) {
+        const api = getApi()
+        if (api !== undefined) {
+          try {
+            const next = unwrap(await api.status())
+            if (!disposed) {
+              const nextGuard = (next as { guard?: GuardView }).guard ?? null
+              setGuard(nextGuard)
+              setFailure(null)
+              active = nextGuard?.enabled === true
+            }
+          } catch {
+            // Keep the last known state; a transient host failure must not hide the banner.
+          }
         }
       }
-      if (!disposed) timer = setTimeout(() => { void poll() }, POLL_MS)
+      if (!disposed) timer = setTimeout(() => { void poll() }, active ? POLL_ACTIVE_MS : POLL_IDLE_MS)
     }
     void poll()
     return () => {
@@ -79,7 +89,7 @@ export function GuardBanner({ getApi, t }: GuardBannerProps): ReactElement | nul
       <div className={styles.head}>
         <strong>{t('guardTitle')}</strong>
         <span role="status" className={styles.status}>
-          {t('dockPaused')}{reasons.length > 0 ? `（${reasons.join(' / ')}）` : ''}
+          {t('dockPaused')}{reasons.length > 0 ? ` (${reasons.join(' / ')})` : ''}
         </span>
       </div>
       {waiting !== null || resumeAt !== null

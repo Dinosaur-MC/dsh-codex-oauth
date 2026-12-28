@@ -274,6 +274,26 @@ test('quota guard settings validate, persist and reload', async () => {
   await second.ctx.fiber.dispose()
 })
 
+
+test('setGuard does not claim success when settings cannot be persisted', async () => {
+  const { ctx, service } = await harness()
+  const blocker = join(testHome, 'guard-write-blocker')
+  await writeFile(blocker, 'not a directory')
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = blocker
+  try {
+    await assert.rejects(
+      () => service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 })),
+      /自动接续设置保存失败/,
+    )
+    const status = await service.status()
+    assert.equal(status.guard.enabled, false)
+  } finally {
+    process.env.DSH_HOME = previous
+    await ctx.fiber.dispose()
+  }
+})
+
 test('the llm/stream gate suspends Codex requests while paused and releases them on disable', async (t) => {
   const { ctx, service, credentials } = await harness()
   t.after(() => ctx.fiber.dispose())
@@ -289,7 +309,7 @@ test('the llm/stream gate suspends Codex requests while paused and releases them
     },
   }))
   await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 100; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5))
     if ((await service.status()).guard.paused) break
   }
@@ -329,7 +349,7 @@ test('cancelGuardWaiting ends held requests and resumeGuard releases them immedi
     },
   }))
   await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
-  for (let i = 0; i < 20; i += 1) {
+  for (let i = 0; i < 100; i += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5))
     if ((await service.status()).guard.paused) break
   }

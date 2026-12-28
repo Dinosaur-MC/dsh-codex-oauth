@@ -6,7 +6,7 @@
  *
  * @module dsh-codex-oauth/guard
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { PROVIDER_ID } from './flow.ts'
@@ -91,11 +91,24 @@ export function loadGuardConfig(home: string = guardHome()): GuardConfig {
  */
 export function saveGuardConfig(config: GuardConfig, home: string = guardHome()): void {
   mkdirSync(home, { recursive: true })
-  writeFileSync(join(home, GUARD_FILE), `${JSON.stringify({
+  const target = join(home, GUARD_FILE)
+  const temp = `${target}.${process.pid}.tmp`
+  const text = `${JSON.stringify({
     enabled: config.enabled,
     fiveHourThreshold: config.fiveHourThreshold,
     sevenDayThreshold: config.sevenDayThreshold,
-  }, null, 2)}\n`, 'utf8')
+  }, null, 2)}\n`
+  try {
+    writeFileSync(temp, text, 'utf8')
+    renameSync(temp, target)
+  } catch (error) {
+    try {
+      unlinkSync(temp)
+    } catch {
+      // Best-effort cleanup; the original failure is what matters.
+    }
+    throw error
+  }
 }
 
 /**
@@ -200,6 +213,8 @@ export class QuotaGuard {
   private pause: PauseState | null = null
   private errorPauseUntil: number | null = null
   private nextRefreshAt = 0
+  /** Absolute deadline of the hourly paused re-check; polling status() must not postpone it. */
+  private nextPauseCheckAt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly waiters = new Set<(outcome: WaitOutcome) => void>()
   private refreshing: Promise<void> | null = null
@@ -231,6 +246,7 @@ export class QuotaGuard {
       this.quota = null
       this.errorPauseUntil = null
       this.nextRefreshAt = 0
+      this.nextPauseCheckAt = 0
       this.clearTimer()
       const hadPause = this.pause !== null
       this.pause = null
@@ -273,6 +289,8 @@ export class QuotaGuard {
   /** Release the pause now and keep the gate open until quota recovers above thresholds. */
   resumeNow(): void {
     if (this.disposed || !this.config.enabled) return
+    // Dismiss the current error-triggered pause too; a later quota error pauses again.
+    this.errorPauseUntil = null
     this.overridePause = true
     this.evaluate(Date.now())
     this.schedule()
@@ -297,6 +315,7 @@ export class QuotaGuard {
   onSignedOut(): void {
     this.quota = null
     this.errorPauseUntil = null
+    this.cancelWaiting()
     this.evaluate(Date.now())
     this.schedule()
   }
@@ -377,6 +396,7 @@ export class QuotaGuard {
           }
         },
         return: async (value?: unknown): Promise<IteratorResult<unknown>> => {
+          if (inner === null) return { done: true, value }
           try {
             const it = await getIterator()
             return typeof it.return === 'function' ? await it.return(value) : { done: true, value }
@@ -386,6 +406,7 @@ export class QuotaGuard {
           }
         },
         throw: async (error?: unknown): Promise<IteratorResult<unknown>> => {
+          if (inner === null) throw error
           try {
             const it = await getIterator()
             if (typeof it.throw === 'function') return await it.throw(error)
@@ -418,6 +439,7 @@ export class QuotaGuard {
       const hadPause = this.pause !== null
       this.pause = null
       this.errorPauseUntil = null
+      this.nextPauseCheckAt = 0
       if (hadPause) this.wake('open')
       return null
     }
@@ -453,6 +475,10 @@ export class QuotaGuard {
     }
     const hadPause = this.pause !== null
     this.pause = next
+    if (next !== null && !hadPause) {
+      this.nextPauseCheckAt = now + (next.resumeAt === null ? RETRY_MS : MAX_CHECK_MS)
+    }
+    if (next === null) this.nextPauseCheckAt = 0
     if (hadPause && next === null) this.wake('open')
     return next
   }
@@ -486,6 +512,11 @@ export class QuotaGuard {
         this.nextRefreshAt = now + RETRY_MS
       }
       this.evaluate(now)
+      if (this.pause !== null) {
+        // A failed/unavailable quota read retries sooner than the hourly steady
+        // state; a ready snapshot is re-checked within the hour for early resets.
+        this.nextPauseCheckAt = now + (quota.state === 'ready' && this.pause.resumeAt !== null ? MAX_CHECK_MS : RETRY_MS)
+      }
       this.schedule()
     })().finally(() => { this.refreshing = null })
     return this.refreshing
@@ -497,10 +528,13 @@ export class QuotaGuard {
     const now = Date.now()
     let delay: number
     if (this.pause !== null) {
-      delay = this.pause.resumeAt === null
+      if (this.nextPauseCheckAt === 0) this.nextPauseCheckAt = now + MAX_CHECK_MS
+      const resumeDelay = this.pause.resumeAt === null
         ? RETRY_MS
         : Math.max(0, this.pause.resumeAt - now + 500)
+      delay = Math.min(resumeDelay, Math.max(0, this.nextPauseCheckAt - now))
     } else {
+      this.nextPauseCheckAt = 0
       delay = this.nextRefreshAt === 0 ? 0 : Math.max(0, this.nextRefreshAt - now)
     }
     // Never rely only on the last reported reset time: it can move earlier

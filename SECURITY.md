@@ -36,7 +36,7 @@ does not use the `apiKeyEnv` route, and does not touch `~/.codex/auth.json`.
 ready, signedIn, accountId (masked), planType, expiresAt,
 routeConfigured, flowAvailable, flowLabel,
 attempt: { phase, notice: { message, url, code }, prompt, error },
-guard: { enabled, fiveHourThreshold, sevenDayThreshold, paused, reasons, pausedAt, resumeAt }
+guard: { enabled, fiveHourThreshold, sevenDayThreshold, paused, reasons, pausedAt, resumeAt, waiting }
 ```
 
 `accountId` is truncated **on the host** (`acct-012…cdef`); values of 16 characters

@@ -444,7 +444,7 @@ window.__ModuleLoader__.load({
 		* @module dsh-codex-oauth/client/CodexSignIn
 		*/
 		/** How often a running attempt is re-read. Short enough to feel live. */
-		const POLL_MS$1 = 1200;
+		const POLL_MS = 1200;
 		/** How often a live guard view is re-read while the guard is enabled. */
 		const GUARD_POLL_MS = 5e3;
 		/**
@@ -546,13 +546,13 @@ window.__ModuleLoader__.load({
 					if (next === null) {
 						timer = setTimeout(() => {
 							tick();
-						}, POLL_MS$1);
+						}, POLL_MS);
 						return;
 					}
 					if (next.attempt.phase === "running") {
 						timer = setTimeout(() => {
 							tick();
-						}, POLL_MS$1);
+						}, POLL_MS);
 						return;
 					}
 					setBusy(false);
@@ -567,7 +567,7 @@ window.__ModuleLoader__.load({
 				};
 				timer = setTimeout(() => {
 					tick();
-				}, POLL_MS$1);
+				}, POLL_MS);
 				return () => {
 					cancelled = true;
 					if (timer !== null) clearTimeout(timer);
@@ -880,7 +880,7 @@ window.__ModuleLoader__.load({
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("guardTitle") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 							role: "status",
 							className: persisted.paused ? CodexSignIn_module_css_default.error : CodexSignIn_module_css_default.notice,
-							children: persisted.paused ? `${t("guardPaused")}${reasons.length > 0 ? `（${reasons.join(" / ")}）` : ""}${persisted.resumeAt !== null ? ` · ${t("guardResumeAt")} ${new Date(persisted.resumeAt).toLocaleString()}` : ""}` : t("guardIdle")
+							children: persisted.paused ? `${t("guardPaused")}${reasons.length > 0 ? ` (${reasons.join(" / ")})` : ""}${persisted.resumeAt !== null ? ` · ${t("guardResumeAt")} ${new Date(persisted.resumeAt).toLocaleString()}` : ""}` : t("guardIdle")
 						})]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -1191,7 +1191,8 @@ window.__ModuleLoader__.load({
 		*
 		* @module dsh-codex-oauth/client/GuardBanner
 		*/
-		const POLL_MS = 2e3;
+		const POLL_ACTIVE_MS = 2e3;
+		const POLL_IDLE_MS = 5e3;
 		function GuardBanner({ getApi, t }) {
 			const [guard, setGuard] = (0, react.useState)(null);
 			const [busy, setBusy] = (0, react.useState)(null);
@@ -1199,15 +1200,23 @@ window.__ModuleLoader__.load({
 			(0, react.useEffect)(() => {
 				let disposed = false;
 				let timer;
+				let active = false;
 				const poll = async () => {
-					const api = getApi();
-					if (api !== void 0) try {
-						const next = unwrap(await api.status());
-						if (!disposed) setGuard(next.guard ?? null);
-					} catch {}
+					if (!(typeof document !== "undefined" && document.visibilityState === "hidden")) {
+						const api = getApi();
+						if (api !== void 0) try {
+							const next = unwrap(await api.status());
+							if (!disposed) {
+								const nextGuard = next.guard ?? null;
+								setGuard(nextGuard);
+								setFailure(null);
+								active = nextGuard?.enabled === true;
+							}
+						} catch {}
+					}
 					if (!disposed) timer = setTimeout(() => {
 						poll();
-					}, POLL_MS);
+					}, active ? POLL_ACTIVE_MS : POLL_IDLE_MS);
 				};
 				poll();
 				return () => {
@@ -1245,7 +1254,7 @@ window.__ModuleLoader__.load({
 							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("guardTitle") }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
 								role: "status",
 								className: GuardBanner_module_css_default.status,
-								children: [t("dockPaused"), reasons.length > 0 ? `（${reasons.join(" / ")}）` : ""]
+								children: [t("dockPaused"), reasons.length > 0 ? ` (${reasons.join(" / ")})` : ""]
 							})]
 						}),
 						waiting !== null || resumeAt !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
