@@ -155,11 +155,11 @@ code and the address to enter it on, with a copy button.
 - **Plan** — your subscription tier.
 - **Sign-in valid until** — the access token's expiry.
 
-Signing out deletes the Codex credential stored in Harness.
+Click **Test connection** to check the quota endpoint and refresh the displayed limits. This does not call a model. Signing out deletes the Codex credential stored in Harness.
 
 ## 7. Use the Codex models
 
-Pick a model with provider `openai-codex` and click the quota ring in the composer. Check the windows and reset countdowns, then refresh once. Switching providers should hide the ring. A dash means unavailable, not zero.
+Pick a model with provider `openai-codex`. Check that the ring prefers the 5-hour quota when available. Click it to inspect the windows and reset countdowns, then refresh once. Switching providers should hide the ring. A dash means unavailable, not zero.
 
 ## Uninstall
 

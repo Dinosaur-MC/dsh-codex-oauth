@@ -233,12 +233,24 @@ async function quotaSlot(quota) {
   })
 }
 
+test('reloading replaces stale settings styles without adding duplicate tags', async () => {
+  await loadFace()
+  const selector = 'style[data-plugin-css="dsh-codex-oauth/CodexSignIn.module.css"]'
+  const tag = document.head.querySelector(selector)
+  const current = tag.textContent
+  assert.match(current, /_quotaHead/)
+  tag.textContent = '.old {}'
+  await loadFace()
+  assert.equal(document.head.querySelectorAll(selector).length, 1)
+  assert.equal(tag.textContent, current)
+})
+
 test('quota follows the next provider, shows both windows and refreshes on demand', async () => {
   let count = 0
   const slot = await quotaSlot(async () => ({ ok: true, value: {
     state: 'ready', checkedAt: Date.now(), windows: [
-      { kind: 'primary', remaining: 88, durationSeconds: 18000, resetsAt: null },
-      { kind: 'secondary', remaining: ++count === 1 ? 15 : 0, durationSeconds: 604800, resetsAt: Date.now() + 120000 },
+      { kind: 'primary', remaining: ++count === 1 ? 91 : 0, durationSeconds: 18000, resetsAt: null },
+      { kind: 'secondary', remaining: 73, durationSeconds: 604800, resetsAt: Date.now() + 120000 },
     ],
   } }))
   const view = await render(slot('openai'))
@@ -246,16 +258,41 @@ test('quota follows the next provider, shows both windows and refreshes on deman
   assert.equal(view.text(), '')
   assert.equal(count, 0)
   await view.update(slot('openai-codex'))
-  assert.equal(view.text(), '15%')
-  assert.match(view.buttons()[0].title, /lowest7day 15%/)
-  await view.click(view.buttons()[0])
-  assert.match(view.text(), /5hourremaining 88%noReset/)
-  assert.match(view.text(), /7dayremaining 15%resetsIn/)
+  const trigger = view.buttons()[0]
+  assert.equal(view.text(), '91%')
+  assert.equal(trigger.title, 'quota · 5hour 91%')
+  assert.equal(trigger.getAttribute('aria-label'), trigger.title)
+  assert.equal(trigger.querySelector('circle[pathLength]').getAttribute('stroke-dasharray'), '91 100')
+  await view.click(trigger)
+  assert.match(view.text(), /5hourremaining 91%noReset/)
+  assert.match(view.text(), /7dayremaining 73%resetsIn/)
   await view.click(view.buttons()[1])
   assert.equal(count, 2)
   assert.equal(view.buttons()[0].textContent, '0%')
+  assert.equal(trigger.dataset.low, 'true')
   await view.update(slot('openai-codex-other'))
   assert.equal(view.html(), '')
+})
+
+test('the ring prefers five hours by duration, otherwise keeps the lowest remaining window', async () => {
+  let durationSeconds = 18000
+  const slot = await quotaSlot(async () => ({ ok: true, value: {
+    state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'primary', remaining: 7, durationSeconds: 604800, resetsAt: null },
+      { kind: 'secondary', remaining: 91, durationSeconds, resetsAt: null },
+    ],
+  } }))
+  const view = await render(slot('openai-codex'))
+  const trigger = view.buttons()[0]
+  assert.equal(trigger.textContent, '91%')
+  assert.equal(trigger.dataset.low, 'false')
+  durationSeconds = null
+  await view.click(trigger)
+  await view.click(view.buttons()[1])
+  assert.equal(trigger.textContent, '7%')
+  assert.equal(trigger.title, 'quota · 7day 7%')
+  assert.equal(trigger.dataset.low, 'true')
+  await view.update(null)
 })
 
 test('countdown ticks locally, refreshes once at reset and stops on route change', async (t) => {
@@ -285,18 +322,92 @@ test('countdown ticks locally, refreshes once at reset and stops on route change
   assert.equal(count, 3)
 })
 
-test('signing out from settings clears visible quota immediately', async (t) => {
+test('settings and the ring share quota, including a fresh connection test and its timer', async (t) => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now })
+  const pending = Promise.withResolvers()
+  let calls = 0
+  const result = (remaining) => ({ ok: true, value: { state: 'ready', checkedAt: Date.now(), windows: [
+    { kind: 'primary', remaining, durationSeconds: 18000, resetsAt: now + 600000 },
+    { kind: 'secondary', remaining: 73, durationSeconds: 604800, resetsAt: null },
+  ] } })
+  const slots = await mountSlots({
+    ...apiReturning(status({ signedIn: true })),
+    quota: async () => ++calls === 2 ? pending.promise : result(91),
+  })
+  const card = await render(slots.find((s) => s.options.name === 'settings.section').component({}))
+  assert.match(card.text(), /quotaConnected.*refreshed/)
+  assert.match(card.text(), /5hourremaining 91%resetsIn 00:10:00/)
+  assert.match(card.text(), /7dayremaining 73%noReset/)
+  const toolbar = await render(slots.find((s) => s.options.id === 'codex-quota').component({
+    sessionId: 'one', useDocumentPortal: () => Fragment, useProjection: () => true,
+  }))
+  assert.equal(calls, 1)
+  assert.equal(toolbar.text(), '91%')
+  const button = card.buttons().find((b) => b.textContent === 'testConnection')
+  await card.click(button)
+  assert.equal(button.disabled, true)
+  assert.equal(card.container.querySelector('[role=status]').textContent, 'testing')
+  assert.match(card.text(), /testHint/)
+  assert.doesNotMatch(card.text(), /quotaConnected/)
+  await card.click(button)
+  assert.equal(calls, 2)
+  await act(async () => pending.resolve(result(84)))
+  assert.equal(button.disabled, false)
+  assert.match(card.text(), /quotaConnected.*remaining 84%/)
+  assert.equal(toolbar.text(), '84%')
+  await act(async () => t.mock.timers.tick(300000))
+  assert.equal(calls, 3)
+  await card.update(null)
+  await toolbar.update(null)
+  await act(async () => t.mock.timers.tick(600000))
+  assert.equal(calls, 3)
+})
+
+test('connection failures keep the account usable, hide raw errors and allow retry', async () => {
+  const results = [
+    { ok: false, error: { message: 'private transport error' } },
+    { ok: true, value: { state: 'expired' } },
+    { ok: true, value: { state: 'limited' } },
+    { ok: true, value: { state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'secondary', remaining: 0, durationSeconds: 604800, resetsAt: null },
+    ] } },
+  ]
+  const card = await render(await mountCard({
+    ...apiReturning(status({ signedIn: true, routeConfigured: false })),
+    quota: async () => results.shift(),
+  }))
+  const button = card.buttons().find((b) => b.textContent === 'testConnection')
+  for (const message of ['quotaUnavailable', 'quotaExpired', 'quotaLimited']) {
+    assert.equal(card.container.querySelector('[role=status]').textContent, message)
+    assert.doesNotMatch(card.text(), /private|quotaConnected/)
+    assert.match(card.text(), /signedIn.*routeMissingTitle.*signOut/)
+    await card.click(button)
+  }
+  assert.match(card.text(), /quotaConnected.*7dayremaining 0%/)
+  await card.update(null)
+})
+
+test('signing out from settings clears visible quota and discards a pending test', async (t) => {
   t.mock.method(window, 'confirm', () => true)
   let signedIn = true
+  let calls = 0
+  const pending = Promise.withResolvers()
   const slots = await mountSlots({
     ...apiReturning(status({ signedIn })),
+    status: async () => ({ ok: true, value: status({ signedIn }) }),
+    async signIn() {
+      signedIn = true
+      return { ok: true, value: { ...status().attempt, phase: 'authorized' } }
+    },
     async signOut() {
       signedIn = false
       return { ok: true, value: status() }
     },
     async quota() {
+      if (++calls === 2) return pending.promise
       return { ok: true, value: signedIn ? {
-        state: 'ready', checkedAt: Date.now(), windows: [{ kind: 'primary', remaining: 42, durationSeconds: null, resetsAt: null }],
+        state: 'ready', checkedAt: Date.now(), windows: [{ kind: 'primary', remaining: calls === 1 ? 42 : 51, durationSeconds: null, resetsAt: null }],
       } : { state: 'signedOut' } }
     },
   })
@@ -305,9 +416,21 @@ test('signing out from settings clears visible quota immediately', async (t) => 
   }))
   const card = await render(slots.find((s) => s.options.name === 'settings.section').component({}))
   assert.equal(toolbar.text(), '42%')
+  await card.click(card.buttons().find((b) => b.textContent === 'testConnection'))
+  assert.equal(calls, 2)
   await card.click(card.buttons().find((button) => button.textContent.includes('signOut')))
+  await act(async () => pending.resolve({ ok: true, value: { state: 'ready', checkedAt: Date.now(), windows: [
+    { kind: 'primary', remaining: 98, durationSeconds: 18000, resetsAt: null },
+  ] } }))
+  assert.doesNotMatch(card.text(), /testConnection|testing|quota|%/)
+  assert.equal(calls, 2, 'sign-out should not start another quota check')
   assert.equal(toolbar.text(), '—')
   assert.match(toolbar.buttons()[0].title, /quotaSignedOut/)
+  await card.click(card.buttons().find((button) => button.textContent === 'signIn'))
+  assert.equal(calls, 3, 'sign-in should issue one fresh check for both views')
+  assert.equal(toolbar.text(), '51%')
+  assert.match(card.text(), /quotaConnected.*remaining 51%/)
+  await card.update(null)
   await toolbar.update(null)
 })
 
@@ -329,7 +452,10 @@ test('quota failures can be retried and late results cannot reappear on another 
 })
 
 test('the card renders a sign-in button when signed out', async () => {
-  const view = await render(await mountCard(apiReturning(status())))
+  let calls = 0
+  const view = await render(await mountCard({ ...apiReturning(status()), quota: async () => { calls++ } }))
+  assert.equal(calls, 0)
+  assert.doesNotMatch(view.text(), /testConnection|quota/)
   const text = view.text()
   // The stand-in locale returns the message key, so these assertions name which
   // message is on screen and are independent of the wording.

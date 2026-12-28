@@ -97,15 +97,96 @@ window.__ModuleLoader__.load({
 			throw new Error(typeof message === "string" && message.length > 0 ? message : "与 Harness 主进程通信失败");
 		}
 		//#endregion
+		//#region src/client/quotaStore.ts
+		const REFRESH_MS = 3e5;
+		const errors = {
+			signedOut: "quotaSignedOut",
+			expired: "quotaExpired",
+			limited: "quotaLimited",
+			unavailable: "quotaUnavailable"
+		};
+		/** One request and one refresh timer for the settings page and all visible rings. */
+		function createQuotaStore(read) {
+			const listeners = /* @__PURE__ */ new Set();
+			let snapshot = { busy: false };
+			let timer;
+			function publish(next) {
+				snapshot = next;
+				listeners.forEach((notify) => notify());
+			}
+			async function refresh() {
+				if (snapshot.busy || !listeners.size) return;
+				clearTimeout(timer);
+				const pending = {
+					quota: snapshot.quota,
+					busy: true
+				};
+				publish(pending);
+				const quota = await read().catch(() => ({ state: "unavailable" }));
+				if (snapshot !== pending) return;
+				const now = Date.now();
+				let delay = REFRESH_MS;
+				if (quota.state === "ready") {
+					for (const { resetsAt } of quota.windows) if (resetsAt && resetsAt > now) delay = Math.min(delay, resetsAt - now + 500);
+				}
+				timer = setTimeout(refresh, delay);
+				publish({
+					quota,
+					busy: false
+				});
+			}
+			function subscribe(notify) {
+				listeners.add(notify);
+				if (listeners.size === 1) refresh();
+				return () => {
+					listeners.delete(notify);
+					if (!listeners.size) {
+						clearTimeout(timer);
+						snapshot = { busy: false };
+					}
+				};
+			}
+			function authChanged(signedIn) {
+				clearTimeout(timer);
+				if (!signedIn) {
+					publish({
+						quota: { state: "signedOut" },
+						busy: false
+					});
+					return;
+				}
+				snapshot = { busy: false };
+				refresh();
+			}
+			return {
+				subscribe,
+				getSnapshot: () => snapshot,
+				refresh,
+				authChanged
+			};
+		}
+		function useQuota(store) {
+			const { quota, busy } = (0, react.useSyncExternalStore)(store.subscribe, store.getSnapshot);
+			return {
+				ready: quota?.state === "ready" ? quota : null,
+				error: quota && quota.state !== "ready" ? errors[quota.state] : null,
+				busy: busy || !quota,
+				refresh: store.refresh
+			};
+		}
+		//#endregion
 		//#region \0codex-css:src/client/CodexQuotaButton.module.css.mjs
 		const css$1 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger[data-low=true]{color:var(--dsw-alias-state-warn-primary)}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--dsw-alias-brand-primary);height:5px}.QuZLvW_track>div[data-low=true]{background:var(--dsw-alias-state-warn-primary)}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
 		const tagId$1 = "dsh-codex-oauth/CodexQuotaButton.module.css";
-		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]") === null) {
-			const tag = document.createElement("style");
-			tag.dataset.plugin = "dsh-codex-oauth";
-			tag.dataset.pluginCss = tagId$1;
-			tag.textContent = css$1;
-			document.head.appendChild(tag);
+		if (typeof document !== "undefined") {
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
+			const tag = existing ?? document.createElement("style");
+			if (tag.textContent !== css$1) tag.textContent = css$1;
+			if (!existing) {
+				tag.dataset.plugin = "dsh-codex-oauth";
+				tag.dataset.pluginCss = tagId$1;
+				document.head.appendChild(tag);
+			}
 		}
 		var CodexQuotaButton_module_css_default = {
 			"note": "QuZLvW_note",
@@ -126,49 +207,6 @@ window.__ModuleLoader__.load({
 				...props,
 				Portal: DocumentPortal
 			}, sessionId) : null;
-		}
-		const REFRESH_MS = 3e5;
-		function useQuota({ read, changes }) {
-			const [quota, setQuota] = (0, react.useState)();
-			const [busy, setBusy] = (0, react.useState)(true);
-			const [revision, setRevision] = (0, react.useState)(0);
-			(0, react.useEffect)(() => {
-				let disposed = false;
-				let timer;
-				const reload = async () => {
-					setBusy(true);
-					const result = await read().catch(() => ({ state: "unavailable" }));
-					if (disposed) return;
-					setQuota(result);
-					setBusy(false);
-					const now = Date.now();
-					let delay = REFRESH_MS;
-					if (result.state === "ready") {
-						for (const { resetsAt } of result.windows) if (resetsAt && resetsAt > now) delay = Math.min(delay, resetsAt - now + 500);
-					}
-					timer = setTimeout(reload, delay);
-				};
-				const invalidate = () => {
-					setQuota(void 0);
-					setRevision((n) => n + 1);
-				};
-				changes.add(invalidate);
-				reload();
-				return () => {
-					disposed = true;
-					changes.delete(invalidate);
-					clearTimeout(timer);
-				};
-			}, [
-				read,
-				changes,
-				revision
-			]);
-			return {
-				quota,
-				busy,
-				refresh: () => setRevision((n) => n + 1)
-			};
 		}
 		function windowLabel(window, t) {
 			const seconds = window.durationSeconds;
@@ -192,7 +230,7 @@ window.__ModuleLoader__.load({
 			].map((part) => String(part).padStart(2, "0")).join(":");
 			return `${t("resetsIn")} ${days ? `${days}${t("day")} ` : ""}${clock}`;
 		}
-		function Windows({ windows, t }) {
+		function QuotaWindows({ windows, t }) {
 			const [now, setNow] = (0, react.useState)(Date.now);
 			(0, react.useEffect)(() => {
 				const timer = setInterval(() => setNow(Date.now()), 1e3);
@@ -225,24 +263,17 @@ window.__ModuleLoader__.load({
 				]
 			}, w.kind)) });
 		}
-		const errors = {
-			signedOut: "quotaSignedOut",
-			expired: "quotaExpired",
-			limited: "quotaLimited",
-			unavailable: "quotaUnavailable"
-		};
 		function Quota(props) {
 			const { t, Portal } = props;
-			const { quota, busy, refresh } = useQuota(props);
+			const { ready, error, busy, refresh } = useQuota(props.store);
 			const [open, setOpen] = (0, react.useState)(false);
 			const trigger = (0, react.useRef)(null);
 			const [card, setCard] = (0, react.useState)(null);
-			const ready = quota?.state === "ready" ? quota : null;
-			const limiting = ready?.windows.reduce((a, b) => a.remaining <= b.remaining ? a : b);
-			const left = limiting?.remaining ?? null;
+			const displayed = ready?.windows.find((w) => w.durationSeconds === 18e3) ?? ready?.windows.reduce((a, b) => a.remaining <= b.remaining ? a : b);
+			const left = displayed?.remaining ?? null;
 			const label = left !== null ? `${left}%` : busy ? "…" : "—";
-			const status = busy ? t("refreshing") : quota && quota.state !== "ready" ? t(errors[quota.state]) : "";
-			const detail = ready && limiting ? `${ready.windows.length > 1 ? t("lowest") : ""}${windowLabel(limiting, t)} ${label}` : status;
+			const status = busy ? t("refreshing") : error ? t(error) : "";
+			const detail = displayed ? `${windowLabel(displayed, t)} ${label}` : status;
 			const title = `${t("quota")} · ${detail}`;
 			(0, react.useLayoutEffect)(() => {
 				const button = trigger.current;
@@ -332,14 +363,14 @@ window.__ModuleLoader__.load({
 								children: t(busy ? "refreshing" : "refresh")
 							})]
 						}),
-						ready && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Windows, {
+						ready && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaWindows, {
 							windows: ready.windows,
 							t
 						}),
 						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 							className: CodexQuotaButton_module_css_default.note,
 							role: "status",
-							children: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("progress", { "aria-label": t("refreshing") }) : quota?.state === "ready" ? `${t("refreshed")} ${new Date(quota.checkedAt).toLocaleTimeString()}` : status
+							children: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("progress", { "aria-label": t("refreshing") }) : ready ? `${t("refreshed")} ${new Date(ready.checkedAt).toLocaleTimeString()}` : status
 						})
 					]
 				})
@@ -347,14 +378,17 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0codex-css:src/client/CodexSignIn.module.css.mjs
-		const css = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
+		const css = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_signedIn{gap:16px;width:min(100%,640px);min-width:0;display:grid}.NEjy1a_quota{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;display:flex}.NEjy1a_quota progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
 		const tagId = "dsh-codex-oauth/CodexSignIn.module.css";
-		if (typeof document !== "undefined" && document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]") === null) {
-			const tag = document.createElement("style");
-			tag.dataset.plugin = "dsh-codex-oauth";
-			tag.dataset.pluginCss = tagId;
-			tag.textContent = css;
-			document.head.appendChild(tag);
+		if (typeof document !== "undefined") {
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]");
+			const tag = existing ?? document.createElement("style");
+			if (tag.textContent !== css) tag.textContent = css;
+			if (!existing) {
+				tag.dataset.plugin = "dsh-codex-oauth";
+				tag.dataset.pluginCss = tagId;
+				document.head.appendChild(tag);
+			}
 		}
 		var CodexSignIn_module_css_default = {
 			"actions": "NEjy1a_actions",
@@ -373,19 +407,22 @@ window.__ModuleLoader__.load({
 			"label": "NEjy1a_label",
 			"link": "NEjy1a_link",
 			"notice": "NEjy1a_notice",
+			"quota": "NEjy1a_quota",
+			"quotaHead": "NEjy1a_quotaHead",
 			"root": "NEjy1a_root",
 			"row": "NEjy1a_row",
+			"signedIn": "NEjy1a_signedIn",
 			"spin": "NEjy1a_spin",
 			"title": "NEjy1a_title",
-			"value": "NEjy1a_value"
+			"value": "NEjy1a_value",
+			"windows": "NEjy1a_windows"
 		};
 		//#endregion
 		//#region src/client/CodexSignIn.tsx
 		/**
-		* The Codex sign-in card, rendered inside the `openai-codex` provider row on
-		* the Models settings page.
+		* The Codex sign-in section and its signed-in quota panel.
 		*
-		* Everything it shows comes from one host call, `status()`, and it renders the
+		* Account facts come from `status()`; `quota()` tests the usage endpoint. The card renders the
 		* four states a user can be in: not signed in, signing in (which includes
 		* whatever question the flow is currently asking), signed in, and unable to
 		* sign in at all. It never holds a credential and never sees a token.
@@ -420,7 +457,7 @@ window.__ModuleLoader__.load({
 		* @param props - the mounted Remote namespace and the bound dictionary.
 		* @returns the card.
 		*/
-		function CodexSignIn({ getApi, t, onAuthChange }) {
+		function CodexSignIn({ getApi, t, store }) {
 			const [remote, setRemote] = (0, react.useState)("connecting");
 			const [status, setStatus] = (0, react.useState)(null);
 			const [flash, setFlash] = (0, react.useState)(null);
@@ -485,10 +522,10 @@ window.__ModuleLoader__.load({
 			const phase = phaseOf(status);
 			const signedIn = status?.signedIn;
 			const previous = (0, react.useRef)(signedIn);
-			(0, react.useEffect)(() => {
-				if (previous.current !== void 0 && previous.current !== signedIn) onAuthChange();
+			(0, react.useLayoutEffect)(() => {
+				if (previous.current !== void 0 && previous.current !== signedIn) store.authChanged(Boolean(signedIn));
 				previous.current = signedIn;
-			}, [signedIn, onAuthChange]);
+			}, [signedIn, store]);
 			(0, react.useEffect)(() => {
 				if (phase !== "running") return void 0;
 				let cancelled = false;
@@ -717,12 +754,11 @@ window.__ModuleLoader__.load({
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: CodexSignIn_module_css_default.actions,
-						children: [!ready || remote !== "ready" ? null : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
-							variant: "outline",
-							size: "sm",
-							disabled: busy,
-							onClick: signOut,
-							children: t("signOut")
+						children: [!ready || remote !== "ready" ? null : signedIn ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(SignedInActions, {
+							store,
+							t,
+							signingOut: busy,
+							signOut
 						}) : running ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 							variant: "outline",
 							size: "sm",
@@ -750,6 +786,64 @@ window.__ModuleLoader__.load({
 						}) : null]
 					})
 				]
+			});
+		}
+		function SignedInActions({ store, t, signingOut, signOut }) {
+			const { ready, error, busy, refresh } = useQuota(store);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: CodexSignIn_module_css_default.signedIn,
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: CodexSignIn_module_css_default.actions,
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+							variant: "outline",
+							size: "sm",
+							disabled: busy || signingOut,
+							onClick: refresh,
+							children: t("testConnection")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+							variant: "outline",
+							size: "sm",
+							disabled: signingOut,
+							onClick: signOut,
+							children: t("signOut")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: CodexSignIn_module_css_default.notice,
+							children: t("testHint")
+						})
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+					className: CodexSignIn_module_css_default.quota,
+					"aria-label": t("quota"),
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: CodexSignIn_module_css_default.quotaHead,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("quota") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								role: "status",
+								className: busy ? CodexSignIn_module_css_default.notice : error ? CodexSignIn_module_css_default.error : CodexSignIn_module_css_default.done,
+								children: busy ? t("testing") : error ? t(error) : ready && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [t("quotaConnected"), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+									className: CodexSignIn_module_css_default.notice,
+									children: [
+										" · ",
+										t("refreshed"),
+										" ",
+										new Date(ready.checkedAt).toLocaleTimeString()
+									]
+								})] })
+							})]
+						}),
+						busy && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("progress", { "aria-label": t("testing") }),
+						ready && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: CodexSignIn_module_css_default.windows,
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QuotaWindows, {
+								windows: ready.windows,
+								t
+							})
+						})
+					]
+				})]
 			});
 		}
 		/** The body of a running attempt: what the flow last said, and what it asks. */
@@ -985,8 +1079,11 @@ window.__ModuleLoader__.load({
 		const zh = {
 			nav: "Codex 登录",
 			quota: "Codex 剩余额度",
+			testConnection: "测试连接",
+			testHint: "测试仅查询额度，不发送模型请求。",
+			testing: "正在测试连接…",
+			quotaConnected: "额度接口连接成功",
 			remaining: "剩余",
-			lowest: "最低剩余：",
 			primary: "主要额度",
 			secondary: "次要额度",
 			day: "天",
@@ -1030,7 +1127,7 @@ window.__ModuleLoader__.load({
 			connecting: "正在连接 Harness…",
 			namespaceMissing: "连不上 Harness 的登录服务（codexAuth）。插件已加载，但主进程没有把接口挂上——请把控制台里 [dsh-codex-oauth] 开头的日志发出来。",
 			working: "处理中…",
-			done: "登录成功。Codex 模型现在可以使用了。",
+			done: "登录成功。",
 			cancelled: "已取消登录，没有产生任何凭证。",
 			failed: "登录没有完成",
 			seamsMissing: "Harness 的授权或凭证服务没有挂载，这台机器上无法完成登录。",
@@ -1042,8 +1139,11 @@ window.__ModuleLoader__.load({
 		const en = {
 			nav: "Codex sign-in",
 			quota: "Codex remaining quota",
+			testConnection: "Test connection",
+			testHint: "The test checks quota without sending a model request.",
+			testing: "Testing connection…",
+			quotaConnected: "Quota service connected",
 			remaining: "Remaining",
-			lowest: "Lowest remaining: ",
 			primary: "Primary limit",
 			secondary: "Secondary limit",
 			day: "d",
@@ -1087,7 +1187,7 @@ window.__ModuleLoader__.load({
 			connecting: "Connecting to Harness…",
 			namespaceMissing: "Cannot reach the Harness sign-in service (codexAuth). The plugin loaded, but the host did not publish the interface — please share the console lines starting with [dsh-codex-oauth].",
 			working: "Working…",
-			done: "Signed in. Codex models are ready to use.",
+			done: "Signed in successfully.",
 			cancelled: "Sign-in cancelled. Nothing was stored.",
 			failed: "Sign-in did not finish",
 			seamsMissing: "This Harness has no authorization or credential service mounted, so signing in is not possible here.",
@@ -1189,8 +1289,10 @@ window.__ModuleLoader__.load({
 			const t = bindMessages(lookup);
 			const remoteName = `remote:${NAMESPACE}`;
 			const getApi = () => ctx.get(remoteName);
-			const changes = /* @__PURE__ */ new Set();
-			const onAuthChange = () => changes.forEach((notify) => notify());
+			const store = createQuotaStore(async () => {
+				const api = getApi();
+				return api ? unwrap(await api.quota()) : { state: "unavailable" };
+			});
 			ctx.effect(() => {
 				let dispose;
 				let unloaded = false;
@@ -1221,11 +1323,10 @@ window.__ModuleLoader__.load({
 				} }, (0, react.createElement)(CodexSignIn, {
 					getApi,
 					t,
-					onAuthChange
+					store
 				})));
 			});
 			ctx.inject([remoteName], (scoped) => {
-				const read = async () => unwrap(await scoped.get(remoteName).quota());
 				scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
 					name: TOOLBAR,
 					id: "codex-quota",
@@ -1234,8 +1335,7 @@ window.__ModuleLoader__.load({
 					label: () => t("quota")
 				}, (props) => (0, react.createElement)(CodexQuotaButton, {
 					...props,
-					read,
-					changes,
+					store,
 					t
 				})));
 			});

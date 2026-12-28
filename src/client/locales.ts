@@ -16,8 +16,11 @@ export const NS = 'codex-oauth'
 export const zh = {
   nav: 'Codex 登录',
   quota: 'Codex 剩余额度',
+  testConnection: '测试连接',
+  testHint: '测试仅查询额度，不发送模型请求。',
+  testing: '正在测试连接…',
+  quotaConnected: '额度接口连接成功',
   remaining: '剩余',
-  lowest: '最低剩余：',
   primary: '主要额度',
   secondary: '次要额度',
   day: '天',
@@ -65,7 +68,7 @@ export const zh = {
   namespaceMissing: '连不上 Harness 的登录服务（codexAuth）。插件已加载，但主进程没有把接口挂上——请把控制台里 [dsh-codex-oauth] 开头的日志发出来。',
   working: '处理中…',
 
-  done: '登录成功。Codex 模型现在可以使用了。',
+  done: '登录成功。',
   cancelled: '已取消登录，没有产生任何凭证。',
   failed: '登录没有完成',
 
@@ -79,8 +82,11 @@ export const zh = {
 export const en = {
   nav: 'Codex sign-in',
   quota: 'Codex remaining quota',
+  testConnection: 'Test connection',
+  testHint: 'The test checks quota without sending a model request.',
+  testing: 'Testing connection…',
+  quotaConnected: 'Quota service connected',
   remaining: 'Remaining',
-  lowest: 'Lowest remaining: ',
   primary: 'Primary limit',
   secondary: 'Secondary limit',
   day: 'd',
@@ -128,7 +134,7 @@ export const en = {
   namespaceMissing: 'Cannot reach the Harness sign-in service (codexAuth). The plugin loaded, but the host did not publish the interface — please share the console lines starting with [dsh-codex-oauth].',
   working: 'Working…',
 
-  done: 'Signed in. Codex models are ready to use.',
+  done: 'Signed in successfully.',
   cancelled: 'Sign-in cancelled. Nothing was stored.',
   failed: 'Sign-in did not finish',
 

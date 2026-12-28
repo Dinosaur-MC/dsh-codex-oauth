@@ -3,7 +3,8 @@
 ## DSH 0.4.0-rc.1 migration — `0.2.0-quota.0` (local branch `dsh-0.4.0-rc.1`, unreleased)
 
 Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after two
-independent review rounds, against the installed, packaged DSH **0.4.0-rc.1** (asar;
+independent review rounds and after merging origin/main's `0.1.2-quota.3` settings-quota
+feature, against the installed, packaged DSH **0.4.0-rc.1** (asar;
 Node and embedded runtime **v24.22.3**, pnpm **12.4.2**) on Windows. This branch is
 based on the zc quota fork and declares `engines.dsh: ^0.4.0-rc.1` and optional
 host peers at the same version. It has **not been pushed or tagged**, and the live
@@ -44,39 +45,48 @@ records for DSH 0.2/0.3 and do not describe this build.
   build paths and both quote styles, stage-verify checks port 1455 is free
   before the browser probe, and the packaged files include the README
   easter-egg image plus the build/test configuration.
+- Ported origin/main's `0.1.2-quota.3` feature set onto the 0.4 line: a shared
+  quota store between the settings page and the composer ring, the signed-in
+  settings quota panel with **Test connection**, 5-hour window preference when
+  present (lowest remaining otherwise), CSS style-tag refresh on reload, and
+  the associated tests, screenshot and documentation. The DSH 0.4
+  `remote:codexAuth` / `/client` wiring and the OAuth popup and state-machine
+  fixes above are retained.
 
 **Results**
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **72/72 passed** (including the Windows `.cmd` quoting test
-  and regression tests for the follow-up review fixes). `tests/packaging.test.mjs` ran the real
+- `pnpm test`: **76/76 passed** (including the Windows `.cmd` quoting test,
+  the follow-up review regression tests, and origin/main's settings-quota,
+  shared-store, five-hour preference and style-refresh tests).
+  `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
   without host packages or build scripts in the staging plugin.
 - The full suite also passed with `TEMP`/`TMP` set to a directory containing
   a space, exercising the quoting fix end to end.
-- Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
+- Isolated `scripts/stage-verify.mjs` with `--browser` passed all
   **30 checks**: 11 staging install/host checks, 11 OAuth-probe checks, and 8
   real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
   registration, the Codex sign-in nav entry and signed-out card, and the quota
   button beside the model picker after explicitly selecting an `openai-codex`
-  model option). Run on 2026-12-28 with a fresh, non-existent source DSH_HOME,
+  model option). Run on 2026-12-28 after merging origin/main, with a fresh,
+  non-existent source DSH_HOME,
   the built-in `--source empty` profile, and a spaced TEMP directory.
   Command used, with the bundled Node as `$DSH_NODE_EXECUTABLE`:
 
   ```sh
   ELECTRON_RUN_AS_NODE=1 DSH_HOME=<isolated-home> \
     "$DSH_NODE_EXECUTABLE" --expose-internals scripts/stage-verify.mjs \
-    --dsh "$DSH_INSTALL_DIR/lib/bin.js" --source empty --browser \
-    --screenshot assets/screenshot-settings.png --timeout 120000
+    --dsh "$DSH_INSTALL_DIR/lib/bin.js" --source empty --browser --timeout 120000
   ```
 
   It first installs the packed `0.2.0-quota.0` tarball into a fresh staging
   profile. The OAuth probe stops at the relayed authorize URL / device-code
   prompt and cancels; no token exchange or network request to ChatGPT is made.
-  The screenshot in `assets/screenshot-settings.png` was regenerated from this
-  signed-out, credential-free staging instance. `--screenshot` overwrites the
+  Add `--screenshot assets/screenshot-settings.png` to regenerate the tracked
+  image from the signed-out, credential-free staging instance; it overwrites the
   target path (including that tracked asset) and now fails the run if the
   settings dialog is not open; `--source empty` needs no pre-created profile
   files, and staging is created only after the source configuration has been
@@ -90,6 +100,21 @@ records for DSH 0.2/0.3 and do not describe this build.
   Desktop profile upgrades, publishing this branch or creating a tag remain
   unperformed; the GitHub install ref in the READMEs points at this branch and
   only works after the branch is pushed.
+
+## Settings quota and connection test - 0.1.2-quota.3
+
+Historical origin/main record from the DSH 0.2/0.3 line; this feature set is
+ported to the DSH 0.4 branch documented above.
+
+The settings page and composer share one quota request and refresh timer. The ring
+prefers the five-hour window by duration, falling back to the lowest remaining
+percentage if that window is missing. The connection test queries usage only.
+
+`tests/render.test.mjs` checks both views, stale styles on reload, retry after
+errors, sign-out during a request, and reauthentication. All automated account
+and quota responses are simulated. The redacted settings image is user-provided,
+not evidence of a model request.
+
 
 ## Linked checkout cold start - 0.1.2-quota.2
 

@@ -49,6 +49,7 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CONTRIBUTION, NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { CodexQuotaButton, type ComposerProps } from './CodexQuotaButton.tsx'
 import { CodexSignIn, REQUIRED_PRIMITIVES } from './CodexSignIn.tsx'
+import { createQuotaStore } from './quotaStore.ts'
 import { CardErrorBoundary } from './ErrorBoundary.tsx'
 import { NS, bindMessages, en, zh } from './locales.ts'
 import type { ClientContext } from './types.ts'
@@ -96,8 +97,10 @@ export function apply(ctx: ClientContext): void {
   const t = bindMessages(lookup)
   const remoteName = `remote:${NAMESPACE}`
   const getApi = () => ctx.get(remoteName) as CodexApi | undefined
-  const changes = new Set<() => void>()
-  const onAuthChange = () => changes.forEach((notify) => notify())
+  const store = createQuotaStore(async () => {
+    const api = getApi()
+    return api ? unwrap(await api.quota()) : { state: 'unavailable' }
+  })
 
   ctx.effect(() => {
     let dispose: (() => Promise<void>) | undefined
@@ -131,17 +134,16 @@ export function apply(ctx: ClientContext): void {
       { labels: { title: t('failed'), retry: t('retry') } },
       // Passed as a getter, not a value: the namespace may arrive after the
       // card mounts, and the card has to be able to notice that.
-      createElement(CodexSignIn, { getApi, t, onAuthChange }),
+      createElement(CodexSignIn, { getApi, t, store }),
     ))
   })
 
   // The optional toolbar, unlike sign-in, can wait for the Remote service.
   // Never replace the native model picker or inspect its rendered label.
   ctx.inject([remoteName], (scoped) => {
-    const read = async () => unwrap(await (scoped.get(remoteName) as CodexApi).quota())
     scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
       name: TOOLBAR, id: 'codex-quota', order: 90, locale: NS, label: () => t('quota'),
-    }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, read, changes, t })))
+    }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, store, t })))
   })
 }
 
