@@ -3,8 +3,8 @@
 ## DSH 0.4.0-rc.1 migration — `0.2.0-quota.0` (local branch `dsh-0.4.0-rc.1`, unreleased)
 
 Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after two
-independent review rounds and after merging origin/main's `0.1.2-quota.3` settings-quota
-feature, against the installed, packaged DSH **0.4.0-rc.1** (asar;
+independent review rounds, merging origin/main's `0.1.2-quota.3` settings-quota
+feature, and adding auto-resume after quota reset (settings card, conversation banner and manual cancel/resume), against the installed, packaged DSH **0.4.0-rc.1** (asar;
 Node and embedded runtime **v24.22.3**, pnpm **12.4.2**) on Windows. This branch is
 based on the zc quota fork and declares `engines.dsh: ^0.4.0-rc.1` and optional
 host peers at the same version. It has **not been pushed or tagged**, and the live
@@ -52,34 +52,52 @@ records for DSH 0.2/0.3 and do not describe this build.
   the associated tests, screenshot and documentation. The DSH 0.4
   `remote:codexAuth` / `/client` wiring and the OAuth popup and state-machine
   fixes above are retained.
+- Added auto-resume after quota reset, inspired by `dsh-save-money`'s
+  `llm/stream` gate: a settings switch plus independent 5-hour and 7-day
+  remaining-percentage thresholds. While paused, new `openai-codex` LLM requests wait at the
+  `llm/stream` waterfall and continue after the quota window resets or the
+  remaining quota recovers; in-flight requests are not aborted. At 0%
+  thresholds, quota-exhaustion errors returned by model requests (`QUOTA` /
+  `ACCOUNT_QUOTA` codes or ChatGPT usage-limit wording) are the primary
+  trigger. Settings persist in `DSH_HOME/codex-oauth-guard.json`. Tests cover
+  threshold pause/resume, error-driven pause, provider-only gating, the real
+  Cordis waterfall, hourly re-check after an early reset, settings persistence
+  and the UI form; stage-verify checks
+  `setGuard` round-trip/validation/persistence, `resumeGuard` and
+  `cancelGuardWaiting`, and the settings switch control. A conversation
+  `conversation.input.dock` banner shows the pause, waiting count and actions;
+  `tests/render.test.mjs` covers its controls and the guard tests cover manual
+  resume/cancel waits and the hourly re-check that detects an earlier reset.
 
 **Results**
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **76/76 passed** (including the Windows `.cmd` quoting test,
-  the follow-up review regression tests, and origin/main's settings-quota,
-  shared-store, five-hour preference and style-refresh tests).
+- `pnpm test`: **88/88 passed** (including the Windows `.cmd` quoting test,
+  the follow-up review regression tests, origin/main's settings-quota,
+  shared-store, five-hour preference and style-refresh tests, and the quota
+  auto-resume gate's threshold/error/gate/persistence/UI tests).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
   without host packages or build scripts in the staging plugin.
 - The full suite also passed with `TEMP`/`TMP` set to a directory containing
   a space, exercising the quoting fix end to end.
-- Isolated `scripts/stage-verify.mjs` with `--browser` passed all
-  **30 checks**: 11 staging install/host checks, 11 OAuth-probe checks, and 8
+- Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
+  **37 checks**: 17 staging install/host checks, 11 OAuth-probe checks, and 9
   real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
-  registration, the Codex sign-in nav entry and signed-out card, and the quota
-  button beside the model picker after explicitly selecting an `openai-codex`
-  model option). Run on 2026-12-28 after merging origin/main, with a fresh,
-  non-existent source DSH_HOME,
-  the built-in `--source empty` profile, and a spaced TEMP directory.
+  registration, the Codex sign-in nav entry and signed-out card with
+  auto-resume controls, and the quota button beside the model picker after
+  explicitly selecting an `openai-codex` model option). Run on 2026-12-28 after
+  adding auto-resume after quota reset, with a fresh, non-existent source DSH_HOME, the
+  built-in `--source empty` profile, and a spaced TEMP directory.
   Command used, with the bundled Node as `$DSH_NODE_EXECUTABLE`:
 
   ```sh
   ELECTRON_RUN_AS_NODE=1 DSH_HOME=<isolated-home> \
     "$DSH_NODE_EXECUTABLE" --expose-internals scripts/stage-verify.mjs \
-    --dsh "$DSH_INSTALL_DIR/lib/bin.js" --source empty --browser --timeout 120000
+    --dsh "$DSH_INSTALL_DIR/lib/bin.js" --source empty --browser \
+    --screenshot assets/screenshot-settings.png --timeout 120000
   ```
 
   It first installs the packed `0.2.0-quota.0` tarball into a fresh staging
@@ -92,10 +110,17 @@ records for DSH 0.2/0.3 and do not describe this build.
   files, and staging is created only after the source configuration has been
   validated.
 - The 0.4 Settings UI lives under the account menu; the verifier dismisses the
-  first-run onboarding dialog, opens the account menu, checks the nav and card,
-  then targets an `openai-codex` option (`data-provider-id`), asserts it is
-  selected, and asserts the quota toolbar appears. The staging home is kept
-  only on a failed run or with `--keep`.
+  first-run onboarding dialog, opens the account menu, checks the nav and card
+  (including the auto-resume controls), then targets an `openai-codex` option
+  (`data-provider-id`), asserts it is selected, and asserts the quota toolbar
+  appears. The staging home is kept only on a failed run or with `--keep`.
+- Auto-resume behavior (including manual resume and cancelling held requests,
+  plus the conversation banner's cancel/resume actions) was checked with simulated quota values/error messages
+  and a real Cordis `llm/stream` waterfall in the host tests; the isolated
+  verifier exercised the real `setGuard` round-trip/persistence and the
+  settings controls. No live quota exhaustion or real model request was
+  exercised, so end-to-end pause at a real 5-hour/7-day limit remains to be
+  observed against a live account.
 - No live ChatGPT sign-in, live quota fetch, or model inference was exercised.
   Desktop profile upgrades, publishing this branch or creating a tag remain
   unperformed; the GitHub install ref in the READMEs points at this branch and

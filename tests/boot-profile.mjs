@@ -38,7 +38,7 @@ try {
   ctx.provide('settings', { describe: () => [{ ns: 'llm-pi-ai', value: { providers: { 'openai-codex': {} } } }] })
   await ctx.plugin(Plugin)
   const service = ctx.get('codexAuth')
-  assert.deepEqual(remoteMethods(service).map((m) => m.method), ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota'])
+assert.deepEqual(remoteMethods(service).map((m) => m.method), ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'])
   const status = await service.status()
   assert.equal(status.attempt.phase, 'idle')
   assert.equal(status.ready, true)

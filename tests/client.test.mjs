@@ -143,7 +143,8 @@ test('the mounted contribution declares the host methods', async () => {
   face.apply(ctx)
   assert.equal(record.mounted.package, 'dsh-codex-oauth')
   assert.deepEqual(record.mounted.descriptors.map((descriptor) => descriptor.method), [
-    'status', 'signIn', 'answer', 'cancel', 'signOut', 'quota',
+    'status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard',
+    'resumeGuard', 'cancelGuardWaiting',
   ])
   // `answer` is the one method with an argument, and its wire field has to be
   // the host method's own parameter name.
@@ -152,6 +153,12 @@ test('the mounted contribution declares the host methods', async () => {
   // the codec — which the reflection registry also inspects — is the subject of
   // tests/descriptors.test.mjs, which runs it against the real registry.
   assert.deepEqual(answer.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['value', 'value', 'json']])
+  const setGuard = record.mounted.descriptors.find((descriptor) => descriptor.method === 'setGuard')
+  assert.deepEqual(setGuard.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['payload', 'payload', 'json']])
+  for (const method of ['resumeGuard', 'cancelGuardWaiting']) {
+    const descriptor = record.mounted.descriptors.find((entry) => entry.method === method)
+    assert.deepEqual(descriptor.parameters, [])
+  }
   for (const descriptor of record.mounted.descriptors) {
     for (const parameter of descriptor.parameters) assert.equal(parameter.codec.mode, 'strict')
   }

@@ -12,10 +12,23 @@
  * deliver the seams.
  */
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import { CodexAuthService } from '../lib/index.js'
+
+// Keep persisted quota-guard settings away from the user's real DSH_HOME.
+const originalHome = process.env.DSH_HOME
+const testHome = await mkdtemp(join(tmpdir(), 'codex-oauth-host-'))
+process.env.DSH_HOME = testHome
+after(async () => {
+  if (originalHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = originalHome
+  await rm(testHome, { recursive: true, force: true })
+})
 
 /** FLOW_KEY as the credential seam renders it. */
 const KEY = 'llm-pi-ai/openai-codex'
@@ -143,7 +156,7 @@ test('the service exports exactly the Remote methods the client declares', async
   const { ctx, instance } = await harness()
   assert.deepEqual(
     remoteMethods(instance).map((marker) => marker.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
   )
   assert.equal(instance.typertRemote.serviceKey, 'codexAuth')
   assert.equal(instance.typertRemote.namespace, 'codexAuth')
@@ -193,6 +206,10 @@ test('status reports the seams as ready once they arrive', async () => {
   assert.equal(status.flowAvailable, true)
   assert.equal(status.flowLabel, 'OpenAI (ChatGPT Plus/Pro)')
   assert.equal(status.attempt.phase, 'idle')
+  assert.deepEqual(status.guard, {
+    enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0,
+    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+  })
   await ctx.fiber.dispose()
 })
 
@@ -232,6 +249,121 @@ test('a route declared as a standalone provider row also counts as configured', 
   })
   assert.equal((await row.service.status()).routeConfigured, true)
   await row.ctx.fiber.dispose()
+})
+
+test('quota guard settings validate, persist and reload', async () => {
+  const first = await harness()
+  await assert.rejects(() => first.service.setGuard('not-json'), /自动接续设置无效/)
+  await assert.rejects(() => first.service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 101, sevenDayThreshold: 0 })), /自动接续设置无效/)
+  const updated = await first.service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 }))
+  assert.equal(updated.guard.enabled, true)
+  assert.equal(updated.guard.fiveHourThreshold, 5)
+  assert.equal(updated.guard.sevenDayThreshold, 10)
+  assert.equal(updated.guard.paused, false)
+  const saved = JSON.parse(await readFile(join(testHome, 'codex-oauth-guard.json'), 'utf8'))
+  assert.deepEqual(saved, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  await first.ctx.fiber.dispose()
+
+  const second = await harness()
+  const reloaded = await second.service.status()
+  assert.equal(reloaded.guard.enabled, true)
+  assert.equal(reloaded.guard.fiveHourThreshold, 5)
+  assert.equal(reloaded.guard.sevenDayThreshold, 10)
+  const disabled = await second.service.setGuard(JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  assert.equal(disabled.guard.enabled, false)
+  await second.ctx.fiber.dispose()
+})
+
+test('the llm/stream gate suspends Codex requests while paused and releases them on disable', async (t) => {
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  credentials.records.set(KEY, {
+    kind: 'grant',
+    payload: { type: 'oauth', access: 'test-only', accountId: 'acct-0123456789abcdef' },
+  })
+  const reset = Math.floor(Date.now() / 1000) + 3600
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    rate_limit: {
+      primary_window: { used_percent: 98, limit_window_seconds: 18000, reset_at: reset },
+      secondary_window: { used_percent: 10, limit_window_seconds: 604800, reset_at: reset + 86400 },
+    },
+  }))
+  await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if ((await service.status()).guard.paused) break
+  }
+  const paused = await service.status()
+  assert.equal(paused.guard.paused, true)
+  assert.deepEqual(paused.guard.reasons, ['fiveHour'])
+  let innerCalls = 0
+  const inner = () => {
+    innerCalls += 1
+    return (async function* () {
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })()
+  }
+  const pending = ctx.waterfall('llm/stream', { provider: 'openai-codex' }, inner)[Symbol.asyncIterator]().next()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(innerCalls, 0)
+  await ctx.waterfall('llm/stream', { provider: 'deepseek' }, inner)[Symbol.asyncIterator]().next()
+  assert.equal(innerCalls, 1)
+  await service.setGuard(JSON.stringify({ enabled: false, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
+  const released = await pending
+  assert.equal(released.value.reason.kind, 'stop')
+  assert.equal(innerCalls, 2)
+})
+
+test('cancelGuardWaiting ends held requests and resumeGuard releases them immediately', async (t) => {
+  const { ctx, service, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  credentials.records.set(KEY, {
+    kind: 'grant',
+    payload: { type: 'oauth', access: 'test-only', accountId: 'acct-0123456789abcdef' },
+  })
+  const reset = Math.floor(Date.now() / 1000) + 3600
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    rate_limit: {
+      primary_window: { used_percent: 98, limit_window_seconds: 18000, reset_at: reset },
+      secondary_window: { used_percent: 10, limit_window_seconds: 604800, reset_at: reset + 86400 },
+    },
+  }))
+  await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if ((await service.status()).guard.paused) break
+  }
+  assert.equal((await service.status()).guard.paused, true)
+  let innerCalls = 0
+  const inner = () => {
+    innerCalls += 1
+    return (async function* () {
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    })()
+  }
+  const first = ctx.waterfall('llm/stream', { provider: 'openai-codex' }, inner)[Symbol.asyncIterator]().next()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal((await service.status()).guard.waiting, 1)
+  const cancelled = await service.cancelGuardWaiting()
+  assert.equal(cancelled.guard.waiting, 0)
+  assert.equal(cancelled.guard.paused, true)
+  const ended = await first
+  assert.equal(ended.value.reason.kind, 'aborted')
+  assert.equal(ended.value.reason.failure.code, 'ABORTED')
+  assert.equal(innerCalls, 0)
+  const second = ctx.waterfall('llm/stream', { provider: 'openai-codex' }, inner)[Symbol.asyncIterator]().next()
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal((await service.status()).guard.waiting, 1)
+  const resumed = await service.resumeGuard()
+  assert.equal(resumed.guard.paused, false)
+  assert.equal(resumed.guard.waiting, 0)
+  const released = await second
+  assert.equal(released.value.reason.kind, 'stop')
+  assert.equal(innerCalls, 1)
+  const third = await ctx.waterfall('llm/stream', { provider: 'openai-codex' }, inner)[Symbol.asyncIterator]().next()
+  assert.equal(third.value.reason.kind, 'stop')
+  assert.equal(innerCalls, 2)
+  assert.equal((await service.status()).guard.paused, false)
 })
 
 test('a sign-in carries the flow notice and question through to the caller', async () => {

@@ -49,6 +49,7 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CONTRIBUTION, NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { CodexQuotaButton, type ComposerProps } from './CodexQuotaButton.tsx'
 import { CodexSignIn, REQUIRED_PRIMITIVES } from './CodexSignIn.tsx'
+import { GuardBanner } from './GuardBanner.tsx'
 import { createQuotaStore } from './quotaStore.ts'
 import { CardErrorBoundary } from './ErrorBoundary.tsx'
 import { NS, bindMessages, en, zh } from './locales.ts'
@@ -67,6 +68,7 @@ export const inject = ['slots', 'locale', 'remote']
 /** The slot: one page in the settings sidebar. */
 const SLOT = 'settings.section'
 const TOOLBAR = 'conversation.input.right'
+const DOCK = 'conversation.input.dock'
 
 /** This section's id, and the order it takes among the built-in sections. */
 const SECTION_ID = 'codex-oauth'
@@ -144,6 +146,9 @@ export function apply(ctx: ClientContext): void {
     scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
       name: TOOLBAR, id: 'codex-quota', order: 90, locale: NS, label: () => t('quota'),
     }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, store, t })))
+    scoped.slots.inject(DOCK, () => scoped.slots.register({
+      name: DOCK, id: 'codex-oauth-resume', order: 30, locale: NS, label: () => t('guardTitle'),
+    }, () => createElement(GuardBanner, { getApi, t })))
   })
 }
 

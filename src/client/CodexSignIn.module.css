@@ -123,6 +123,43 @@
   gap: 14px 24px;
 }
 
+.guard {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md, 8px);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.guardToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.guardFields {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.guardField {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.guardField input {
+  width: 96px;
+}
+
 .device {
   display: flex;
   flex-direction: column;

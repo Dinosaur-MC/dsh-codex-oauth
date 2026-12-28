@@ -78,6 +78,14 @@ function makePrimitives(names) {
     Button: passthrough('button'),
     Input: passthrough('input'),
     StateDot: (props) => React.createElement('span', { 'data-state': props.state }),
+    Switch: ({ checked, onChange, label, disabled }) => React.createElement('button', {
+      type: 'button',
+      role: 'switch',
+      'aria-checked': String(checked),
+      'aria-label': label,
+      disabled,
+      onClick: () => { if (!disabled) onChange(!checked) },
+    }),
   }
   // Every icon the card names is built from the list it publishes, and they must
   // be OWN properties: the bundle wraps this module with `__toESM`, which copies
@@ -204,6 +212,10 @@ function status(overrides = {}) {
     flowAvailable: true,
     flowLabel: 'OpenAI Codex',
     attempt: { phase: 'idle', notice: null, prompt: null, error: null },
+    guard: {
+      enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0,
+      paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+    },
     ...overrides,
   }
 }
@@ -216,6 +228,9 @@ function apiReturning(value) {
     answer: async () => ({ ok: true, value: status().attempt }),
     cancel: async () => ({ ok: true, value: status().attempt }),
     signOut: async () => ({ ok: true, value: status() }),
+    setGuard: async () => ({ ok: true, value: status() }),
+    resumeGuard: async () => ({ ok: true, value: status() }),
+    cancelGuardWaiting: async () => ({ ok: true, value: status() }),
   }
 }
 
@@ -634,6 +649,95 @@ test('a copy button puts the thing on the clipboard', async () => {
   assert.deepEqual(written, ['ABCD-EFGH'])
 })
 
+test('quota guard controls save the toggle and independent 5h/7d thresholds', async () => {
+  const payloads = []
+  const saved = {
+    enabled: true, fiveHourThreshold: 12, sevenDayThreshold: 7,
+    paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+  }
+  const api = apiReturning(status())
+  api.setGuard = async (payload) => {
+    payloads.push(JSON.parse(payload))
+    return { ok: true, value: status({ guard: saved }) }
+  }
+  const view = await render(await mountCard(api))
+  assert.match(view.text(), /guardTitle/)
+  assert.match(view.text(), /guardHint/)
+  assert.match(view.text(), /guardIdle/)
+  assert.equal(view.container.querySelector('input[type="checkbox"]'), null)
+  const toggle = view.container.querySelector('button[role="switch"]')
+  const fiveHour = view.container.querySelector('input[aria-label="guardFiveHour"]')
+  const sevenDay = view.container.querySelector('input[aria-label="guardSevenDay"]')
+  assert.notEqual(toggle, null)
+  assert.notEqual(fiveHour, null)
+  assert.notEqual(sevenDay, null)
+  const setValue = (input, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+    setter.call(input, value)
+    input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  }
+  await act(async () => { toggle.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  await act(async () => { setValue(fiveHour, '101') })
+  assert.match(view.text(), /guardInvalid/)
+  const save = view.buttons().find((button) => button.textContent === 'guardSave')
+  assert.equal(save.disabled, true)
+  await act(async () => { setValue(fiveHour, '12') })
+  await act(async () => { setValue(sevenDay, '7') })
+  assert.doesNotMatch(view.text(), /guardInvalid/)
+  await view.click(save)
+  assert.deepEqual(payloads, [{ enabled: true, fiveHourThreshold: 12, sevenDayThreshold: 7 }])
+  assert.match(view.text(), /guardSaved/)
+  assert.match(view.text(), /guardPaused/)
+  assert.match(view.text(), /guardReasonFiveHour/)
+  assert.match(view.text(), /guardReasonSevenDay/)
+  assert.match(view.text(), /guardResumeAt/)
+})
+
+test('the conversation banner reports a quota pause and offers cancel/resume actions', async () => {
+  let current = status({ guard: {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0,
+    paused: true, reasons: ['fiveHour'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1,
+  } })
+  const calls = []
+  const api = apiReturning(current)
+  api.status = async () => ({ ok: true, value: current })
+  api.cancelGuardWaiting = async () => {
+    calls.push('cancel')
+    current = status({ guard: { ...current.guard, waiting: 0 } })
+    return { ok: true, value: current }
+  }
+  api.resumeGuard = async () => {
+    calls.push('resume')
+    current = status({ guard: { ...current.guard, paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0 } })
+    return { ok: true, value: current }
+  }
+  const slots = await mountSlots(api)
+  const entry = slots.find(({ options }) => options.name === 'conversation.input.dock')
+  assert.notEqual(entry, undefined)
+  assert.equal(entry.options.id, 'codex-oauth-resume')
+  const view = await render(entry.component({}))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.match(view.text(), /guardTitle/)
+  assert.match(view.text(), /dockPaused/)
+  assert.match(view.text(), /guardReasonFiveHour/)
+  assert.match(view.text(), /dockWaiting 1/)
+  assert.match(view.text(), /guardResumeAt/)
+  const cancel = view.buttons().find((button) => button.textContent === 'dockCancelWaiting')
+  const resume = view.buttons().find((button) => button.textContent === 'dockResumeNow')
+  assert.notEqual(cancel, undefined)
+  assert.notEqual(resume, undefined)
+  assert.equal(cancel.disabled, false)
+  await view.click(cancel)
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.deepEqual(calls, ['cancel'])
+  assert.equal(view.buttons().find((button) => button.textContent === 'dockCancelWaiting').disabled, true)
+  assert.doesNotMatch(view.text(), /dockWaiting 1/)
+  await view.click(view.buttons().find((button) => button.textContent === 'dockResumeNow'))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.deepEqual(calls, ['cancel', 'resume'])
+  assert.equal(view.text(), '')
+})
+
 test('a select prompt renders as choices rather than a text field', async () => {
   // This is the shape pi-ai asks first: browser login or device code. Rendering
   // it as a text field was the previous implementation's defect.
@@ -657,9 +761,11 @@ test('a select prompt renders as choices rather than a text field', async () => 
   assert.match(text, /Select OpenAI Codex login method/)
   assert.match(text, /Browser login/)
   assert.match(text, /Device code login/)
-  // Two choices plus cancel — and no text input anywhere.
-  assert.equal(view.container.querySelectorAll('input').length, 0)
-  assert.equal(view.buttons().length, 3)
+  // Two choices, cancel, and the auto-resume save control; the switch is a button too.
+  assert.equal(view.container.querySelectorAll('form').length, 0)
+  assert.equal(view.container.querySelectorAll('input[type="text"], input[type="password"]').length, 0)
+  assert.equal(view.container.querySelectorAll('button[role="switch"]').length, 1)
+  assert.equal(view.container.querySelectorAll('button:not([role="switch"])').length, 4)
 })
 
 test('choosing a login method answers the flow with that option id', async () => {

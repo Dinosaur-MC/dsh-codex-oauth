@@ -169,13 +169,15 @@ test('the declared methods match the host service', async () => {
   const contribution = await contributionOf()
   assert.deepEqual(
     contribution.descriptors.map((descriptor) => descriptor.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
   )
   // The one method with an argument: its wire field has to be the host
   // method's own parameter name, which the SRC descriptor derives from the
   // signature.
   const answer = contribution.descriptors.find((descriptor) => descriptor.method === 'answer')
   assert.deepEqual(answer.parameters.map((parameter) => parameter.wire), ['value'])
+  const setGuard = contribution.descriptors.find((descriptor) => descriptor.method === 'setGuard')
+  assert.deepEqual(setGuard.parameters.map((parameter) => parameter.wire), ['payload'])
   for (const descriptor of contribution.descriptors) {
     assert.equal(descriptor.namespace, 'codexAuth')
     assert.equal(descriptor.service, 'codexAuth')

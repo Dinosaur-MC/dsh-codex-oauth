@@ -1,0 +1,118 @@
+import type { CodexQuota, GuardConfig, GuardView, QuotaWindow } from './wire.ts';
+/** The file under DSH_HOME that stores the guard settings. */
+export declare const GUARD_FILE = "codex-oauth-guard.json";
+/** Defaults: disabled, both thresholds 0% (error-driven mode). */
+export declare const GUARD_DEFAULTS: GuardConfig;
+/**
+ * Validate one guard-config payload, as sent over Remote or read from disk.
+ * @param value - the candidate object.
+ * @returns a detached validated config, or null when it is not valid.
+ */
+export declare function parseGuardConfig(value: unknown): GuardConfig | null;
+/** The DSH home directory used for the persisted guard settings. */
+export declare function guardHome(): string;
+/**
+ * Load persisted settings; a missing, corrupt or invalid file falls back to
+ * the defaults rather than blocking the plugin.
+ * @param home - DSH home directory.
+ * @returns the effective config.
+ */
+export declare function loadGuardConfig(home?: string): GuardConfig;
+/**
+ * Persist validated settings under DSH_HOME.
+ * @param config - validated config.
+ * @param home - DSH home directory.
+ */
+export declare function saveGuardConfig(config: GuardConfig, home?: string): void;
+/**
+ * Whether a quota window is the 5-hour or 7-day window. Duration identifies it
+ * when present; the API's primary/secondary kinds are the fallback.
+ * @param window - one quota window.
+ * @param target - which threshold window to match.
+ * @returns true when the window belongs to that target.
+ */
+export declare function windowMatches(window: QuotaWindow, target: 'fiveHour' | 'sevenDay'): boolean;
+/**
+ * Recognize an LLM failure that means ChatGPT/Codex account quota is exhausted,
+ * as opposed to a transient rate limit. Reads only error fields, never logs
+ * the message.
+ * @param failure - a DSH LlmFailure, a finish-chunk failure, or a thrown error.
+ * @returns true when the failure names exhausted quota/usage limit.
+ */
+export declare function isQuotaExhaustionFailure(failure: unknown): boolean;
+/**
+ * Read a reset delay out of a provider error such as Codex's
+ * "Try again in ~12 min.".
+ * @param message - the provider error text.
+ * @returns minutes until the provider expects the window back, if stated.
+ */
+export declare function resetMinutesFromMessage(message: string): number | undefined;
+/**
+ * Runtime gate for one plugin instance. It owns the cached quota snapshot, the
+ * pause state, the timers that refresh/resume it, and the waiters suspended at
+ * the llm/stream waterfall.
+ */
+export declare class QuotaGuard {
+    private readonly readQuota;
+    private config;
+    private quota;
+    private pause;
+    private errorPauseUntil;
+    private nextRefreshAt;
+    private timer;
+    private readonly waiters;
+    private refreshing;
+    private disposed;
+    private overridePause;
+    /**
+     * @param readQuota - reads the latest quota snapshot (the service's shared QuotaReader).
+     * @param config - persisted settings; loaded from DSH_HOME when omitted.
+     */
+    constructor(readQuota: () => Promise<CodexQuota>, config?: GuardConfig);
+    /** The persisted settings as currently applied. */
+    getConfig(): GuardConfig;
+    /**
+     * Apply live settings and persist-compatible state transitions.
+     * @param next - validated settings.
+     */
+    configure(next: GuardConfig): void;
+    /** The wire view of settings and current pause state. */
+    view(): GuardView;
+    /** Whether a request must wait right now. */
+    paused(): boolean;
+    /** Force a quota read now (after sign-in or a settings change). */
+    refreshNow(): Promise<void>;
+    /** Release the pause now and keep the gate open until quota recovers above thresholds. */
+    resumeNow(): void;
+    /** Cancel requests currently waiting at the gate; returns how many were cancelled. */
+    cancelWaiting(): number;
+    /** Clear quota-driven state when the credential is removed. */
+    onSignedOut(): void;
+    /**
+     * Notify the guard that a Codex model request failed. A quota-exhaustion
+     * failure pauses new requests until the reset window/retry point.
+     * @param failure - a finish-chunk failure, LlmFailure or thrown Error.
+     */
+    noteFailure(failure: unknown): void;
+    /**
+     * Wrap one llm/stream call. Non-Codex providers and a disabled guard pass
+     * through untouched. While the gate is closed, the first iteration waits for
+     * the gate to open (or the request signal to abort); after it opens, next()
+     * is called exactly once. A terminal quota failure in the returned stream is
+     * observed and recorded as a pause for subsequent requests.
+     * @param options - GenerateOptions from the host waterfall.
+     * @param next - the downstream stream factory.
+     * @returns the downstream stream or a waiting wrapper.
+     */
+    wrap(options: unknown, next: () => AsyncIterable<unknown>): AsyncIterable<unknown>;
+    /** Release timers and waiters; pending LLM requests fail open. */
+    dispose(): void;
+    private evaluate;
+    private refresh;
+    private schedule;
+    private clearTimer;
+    private tick;
+    private cancelledStream;
+    private waitForOpen;
+    private wake;
+}

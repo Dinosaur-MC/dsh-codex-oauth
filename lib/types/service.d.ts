@@ -1,7 +1,7 @@
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { Context } from '@deepseek-ai/cordis';
 import type { AttemptView, CodexQuota, CodexStatus } from './wire.ts';
-export type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, NoticeView, PromptOptionView, PromptView, QuotaWindow, } from './wire.ts';
+export type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, GuardReason, GuardView, NoticeView, PromptOptionView, PromptView, QuotaWindow, } from './wire.ts';
 /**
  * The `codexAuth` Remote service.
  *
@@ -31,6 +31,7 @@ export declare class CodexAuthService extends TypertRemoteService {
     /** The memoized route read. Container semantics, for the reason above. */
     private readonly route;
     private readonly usage;
+    private readonly guard;
     /** The one live attempt, if any. Container semantics, for the reason above. */
     private readonly state;
     /**
@@ -73,6 +74,16 @@ export declare class CodexAuthService extends TypertRemoteService {
      */
     signOut(): Promise<CodexStatus>;
     quota(): Promise<CodexQuota>;
+    /**
+     * Persist and apply the quota-guard settings.
+     * @param payload - JSON with `enabled`, `fiveHourThreshold` and `sevenDayThreshold`.
+     * @returns the refreshed status including the live guard view.
+     */
+    setGuard(payload: string): Promise<CodexStatus>;
+    /** Release waiting Codex requests now; the gate stays open until quota recovers. */
+    resumeGuard(): Promise<CodexStatus>;
+    /** Cancel Codex requests currently waiting at the quota gate. */
+    cancelGuardWaiting(): Promise<CodexStatus>;
     /** The wire view of the current attempt, defaulting to idle. */
     private attemptView;
 }

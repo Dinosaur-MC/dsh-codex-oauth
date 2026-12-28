@@ -35,7 +35,8 @@ does not use the `apiKeyEnv` route, and does not touch `~/.codex/auth.json`.
 ```
 ready, signedIn, accountId (masked), planType, expiresAt,
 routeConfigured, flowAvailable, flowLabel,
-attempt: { phase, notice: { message, url, code }, prompt, error }
+attempt: { phase, notice: { message, url, code }, prompt, error },
+guard: { enabled, fiveHourThreshold, sevenDayThreshold, paused, reasons, pausedAt, resumeAt }
 ```
 
 `accountId` is truncated **on the host** (`acct-012…cdef`); values of 16 characters
@@ -51,7 +52,18 @@ Neither upstream error text nor raw responses cross the Remote boundary.
 The `openai-codex` composer ring and the signed-in settings page share quota
 updates. **Test connection** refreshes this same endpoint without a model request.
 Display conditions are not authorization boundaries. The usage endpoint can change independently
-of OAuth, and quota failure does not block sign-in or model calls.
+of OAuth, and quota failure does not block sign-in or model calls unless the optional
+auto-resume-after-quota-reset gate is enabled.
+
+The auto-resume gate intercepts the host's `llm/stream` waterfall locally for the
+`openai-codex` provider. It may hold new requests when a quota threshold or a
+quota-exhaustion error is observed, and resumes them after reset/recovery. Error text is
+matched locally and is not logged or forwarded; no request content leaves the host through
+this gate. Its settings file
+`DSH_HOME/codex-oauth-guard.json` contains only the switch and two thresholds, never credentials.
+Requests already in flight are not aborted. `resumeGuard()` and `cancelGuardWaiting()`
+only act on the in-memory gate and return the same redacted status; neither exposes
+request content or credentials.
 
 ## Display-only JWT decoding
 

@@ -375,6 +375,11 @@ async function browserProbe(url, check, screenshotPath) {
     // Signed out, because this home holds no credential.
     check('the card renders its signed-out state', /Not signed in|未登录/.test(text), text.replace(/\n/g, ' ').slice(0, 160))
     check('the card offers a sign-in control', await dialog.locator('button').count() > 0, 'no control in the card')
+    check(
+      'the settings card offers quota guard controls',
+      /Auto-resume after quota reset|额度重置后自动接续/.test(text) && await dialog.locator('button[role="switch"]').count() > 0,
+      'no quota guard section in the card',
+    )
 
     if (screenshotPath !== undefined) {
       if (await dialog.count() === 0) throw new Error('--screenshot requested, but the settings dialog is not open')
@@ -640,6 +645,12 @@ try {
     check('the one host call reports ready', value.ready === true, JSON.stringify(value))
     check('the llm-pi-ai flow is registered for openai-codex', value.flowAvailable === true, JSON.stringify(value))
     check('the profile declares the codex route', value.routeConfigured === true, JSON.stringify(value))
+    const guard = value.guard ?? {}
+    check(
+      'the quota guard is reported',
+      guard.enabled === false && guard.paused === false && guard.fiveHourThreshold === 0 && guard.sevenDayThreshold === 0 && guard.waiting === 0,
+      JSON.stringify(guard),
+    )
 
     // The one method with an argument: this is what proves the wire field the
     // client declares matches the host method's own parameter name.
@@ -648,6 +659,48 @@ try {
       'codexAuth/answer reaches the host method with its argument',
       answered?.ok === false && /没有等待回答的问题/.test(answered?.error?.message ?? ''),
       JSON.stringify(answered?.error ?? answered?.value ?? null),
+    )
+
+    // Quota guard: config round-trip through the real Remote method, invalid
+    // thresholds rejected, and persistence in the staging DSH_HOME.
+    const guardSet = await callRemote(url, session.cookie, 'codexAuth/setGuard', {
+      payload: JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }),
+    })
+    check(
+      'codexAuth/setGuard applies the guard settings',
+      guardSet?.ok === true && guardSet.value?.guard?.enabled === true
+        && guardSet.value?.guard?.fiveHourThreshold === 5 && guardSet.value?.guard?.sevenDayThreshold === 0,
+      JSON.stringify(guardSet?.error ?? guardSet?.value?.guard ?? null),
+    )
+    const guardResumed = await callRemote(url, session.cookie, 'codexAuth/resumeGuard')
+    check(
+      'codexAuth/resumeGuard answers with guard state',
+      guardResumed?.ok === true && guardResumed.value?.guard?.waiting === 0 && guardResumed.value?.guard?.enabled === true,
+      JSON.stringify(guardResumed?.error ?? guardResumed?.value?.guard ?? null),
+    )
+    const guardCancelled = await callRemote(url, session.cookie, 'codexAuth/cancelGuardWaiting')
+    check(
+      'codexAuth/cancelGuardWaiting answers with guard state',
+      guardCancelled?.ok === true && guardCancelled.value?.guard?.waiting === 0,
+      JSON.stringify(guardCancelled?.error ?? guardCancelled?.value?.guard ?? null),
+    )
+    const guardInvalid = await callRemote(url, session.cookie, 'codexAuth/setGuard', {
+      payload: JSON.stringify({ enabled: true, fiveHourThreshold: 101, sevenDayThreshold: 0 }),
+    })
+    check(
+      'codexAuth/setGuard rejects invalid thresholds',
+      guardInvalid?.ok === false,
+      JSON.stringify(guardInvalid?.error ?? guardInvalid?.value ?? null),
+    )
+    const guardReset = await callRemote(url, session.cookie, 'codexAuth/setGuard', {
+      payload: JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }),
+    })
+    let guardFile = null
+    try { guardFile = JSON.parse(await readFile(join(stageHome, 'codex-oauth-guard.json'), 'utf8')) } catch { guardFile = null }
+    check(
+      'codexAuth/setGuard persists and can disable the guard',
+      guardReset?.ok === true && guardReset.value?.guard?.enabled === false && guardFile?.enabled === false,
+      JSON.stringify({ guard: guardReset?.value?.guard ?? guardReset?.error ?? null, file: guardFile }),
     )
 
     // The route as the MODELS page sees it. The card no longer lives in a

@@ -82,7 +82,10 @@ window.__ModuleLoader__.load({
 				unary("answer", ["value"]),
 				unary("cancel"),
 				unary("signOut"),
-				unary("quota")
+				unary("quota"),
+				unary("setGuard", ["payload"]),
+				unary("resumeGuard"),
+				unary("cancelGuardWaiting")
 			]
 		});
 		/**
@@ -176,15 +179,15 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0codex-css:src/client/CodexQuotaButton.module.css.mjs
-		const css$1 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger[data-low=true]{color:var(--dsw-alias-state-warn-primary)}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--dsw-alias-brand-primary);height:5px}.QuZLvW_track>div[data-low=true]{background:var(--dsw-alias-state-warn-primary)}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
-		const tagId$1 = "dsh-codex-oauth/CodexQuotaButton.module.css";
+		const css$2 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger[data-low=true]{color:var(--dsw-alias-state-warn-primary)}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--dsw-alias-brand-primary);height:5px}.QuZLvW_track>div[data-low=true]{background:var(--dsw-alias-state-warn-primary)}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
+		const tagId$2 = "dsh-codex-oauth/CodexQuotaButton.module.css";
 		if (typeof document !== "undefined") {
-			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$2) + "]");
 			const tag = existing ?? document.createElement("style");
-			if (tag.textContent !== css$1) tag.textContent = css$1;
+			if (tag.textContent !== css$2) tag.textContent = css$2;
 			if (!existing) {
 				tag.dataset.plugin = "dsh-codex-oauth";
-				tag.dataset.pluginCss = tagId$1;
+				tag.dataset.pluginCss = tagId$2;
 				document.head.appendChild(tag);
 			}
 		}
@@ -378,15 +381,15 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0codex-css:src/client/CodexSignIn.module.css.mjs
-		const css = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_signedIn{gap:16px;width:min(100%,640px);min-width:0;display:grid}.NEjy1a_quota{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;display:flex}.NEjy1a_quota progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
-		const tagId = "dsh-codex-oauth/CodexSignIn.module.css";
+		const css$1 = ".NEjy1a_root{flex-direction:column;gap:10px;display:flex}.NEjy1a_head{align-items:center;gap:8px;min-height:24px;display:flex}.NEjy1a_title{color:var(--dsw-alias-label-primary);font-size:13px;line-height:22px}.NEjy1a_headSpacer{flex:1}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_signedIn{gap:16px;width:min(100%,640px);min-width:0;display:grid}.NEjy1a_quota{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;display:flex}.NEjy1a_quota progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_guard{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_guardToggle{align-items:center;gap:8px;min-width:0;display:flex}.NEjy1a_guardFields{flex-wrap:wrap;align-items:flex-end;gap:12px;display:flex}.NEjy1a_guardField{gap:4px;min-width:0;display:grid}.NEjy1a_guardField input{width:96px}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
+		const tagId$1 = "dsh-codex-oauth/CodexSignIn.module.css";
 		if (typeof document !== "undefined") {
-			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]");
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
 			const tag = existing ?? document.createElement("style");
-			if (tag.textContent !== css) tag.textContent = css;
+			if (tag.textContent !== css$1) tag.textContent = css$1;
 			if (!existing) {
 				tag.dataset.plugin = "dsh-codex-oauth";
-				tag.dataset.pluginCss = tagId;
+				tag.dataset.pluginCss = tagId$1;
 				document.head.appendChild(tag);
 			}
 		}
@@ -401,6 +404,10 @@ window.__ModuleLoader__.load({
 			"device": "NEjy1a_device",
 			"done": "NEjy1a_done",
 			"error": "NEjy1a_error",
+			"guard": "NEjy1a_guard",
+			"guardField": "NEjy1a_guardField",
+			"guardFields": "NEjy1a_guardFields",
+			"guardToggle": "NEjy1a_guardToggle",
 			"head": "NEjy1a_head",
 			"headSpacer": "NEjy1a_headSpacer",
 			"hint": "NEjy1a_hint",
@@ -437,7 +444,9 @@ window.__ModuleLoader__.load({
 		* @module dsh-codex-oauth/client/CodexSignIn
 		*/
 		/** How often a running attempt is re-read. Short enough to feel live. */
-		const POLL_MS = 1200;
+		const POLL_MS$1 = 1200;
+		/** How often a live guard view is re-read while the guard is enabled. */
+		const GUARD_POLL_MS = 5e3;
 		/**
 		* How often to look for the namespace, and how many times before giving up.
 		*
@@ -521,6 +530,7 @@ window.__ModuleLoader__.load({
 			}, [remote, reload]);
 			const phase = phaseOf(status);
 			const signedIn = status?.signedIn;
+			const guardEnabled = status?.guard?.enabled === true;
 			const previous = (0, react.useRef)(signedIn);
 			(0, react.useLayoutEffect)(() => {
 				if (previous.current !== void 0 && previous.current !== signedIn) store.authChanged(Boolean(signedIn));
@@ -536,13 +546,13 @@ window.__ModuleLoader__.load({
 					if (next === null) {
 						timer = setTimeout(() => {
 							tick();
-						}, POLL_MS);
+						}, POLL_MS$1);
 						return;
 					}
 					if (next.attempt.phase === "running") {
 						timer = setTimeout(() => {
 							tick();
-						}, POLL_MS);
+						}, POLL_MS$1);
 						return;
 					}
 					setBusy(false);
@@ -557,7 +567,7 @@ window.__ModuleLoader__.load({
 				};
 				timer = setTimeout(() => {
 					tick();
-				}, POLL_MS);
+				}, POLL_MS$1);
 				return () => {
 					cancelled = true;
 					if (timer !== null) clearTimeout(timer);
@@ -566,6 +576,32 @@ window.__ModuleLoader__.load({
 				phase,
 				reload,
 				t
+			]);
+			(0, react.useEffect)(() => {
+				if (remote !== "ready" || !guardEnabled) return void 0;
+				let cancelled = false;
+				let timer = null;
+				const tick = async () => {
+					const api = getApi();
+					if (api !== void 0) try {
+						const next = unwrap(await api.status());
+						if (!cancelled && mounted.current) setStatus(next);
+					} catch {}
+					if (!cancelled) timer = setTimeout(() => {
+						tick();
+					}, GUARD_POLL_MS);
+				};
+				timer = setTimeout(() => {
+					tick();
+				}, GUARD_POLL_MS);
+				return () => {
+					cancelled = true;
+					if (timer !== null) clearTimeout(timer);
+				};
+			}, [
+				remote,
+				guardEnabled,
+				getApi
 			]);
 			/** Run one host action, surfacing whatever it says. */
 			const run = (0, react.useCallback)(async (action) => {
@@ -622,6 +658,15 @@ window.__ModuleLoader__.load({
 				run(async (api) => {
 					setStatus(unwrap(await api.signOut()));
 					setFlash(null);
+				});
+			};
+			const saveGuard = (next) => {
+				run(async (api) => {
+					setStatus(unwrap(await api.setGuard(JSON.stringify(next))));
+					setFlash({
+						tone: "done",
+						text: t("guardSaved")
+					});
 				});
 			};
 			/** Copy one string, marking which control did it for the acknowledgement. */
@@ -784,6 +829,120 @@ window.__ModuleLoader__.load({
 							},
 							children: t("retry")
 						}) : null]
+					}),
+					ready && remote === "ready" && status !== null && status.guard !== void 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(GuardPanel, {
+						guard: status.guard,
+						busy,
+						onSave: saveGuard,
+						t
+					}) : null
+				]
+			});
+		}
+		function GuardPanel({ guard, busy, onSave, t }) {
+			const persisted = guard;
+			const [enabled, setEnabled] = (0, react.useState)(persisted.enabled);
+			const [fiveHour, setFiveHour] = (0, react.useState)(String(persisted.fiveHourThreshold));
+			const [sevenDay, setSevenDay] = (0, react.useState)(String(persisted.sevenDayThreshold));
+			(0, react.useEffect)(() => {
+				setEnabled(persisted.enabled);
+				setFiveHour(String(persisted.fiveHourThreshold));
+				setSevenDay(String(persisted.sevenDayThreshold));
+			}, [
+				persisted.enabled,
+				persisted.fiveHourThreshold,
+				persisted.sevenDayThreshold
+			]);
+			const parse = (value) => {
+				if (value.trim() === "") return null;
+				const number = Number(value);
+				return Number.isFinite(number) && number >= 0 && number <= 100 ? Math.round(number * 100) / 100 : null;
+			};
+			const five = parse(fiveHour);
+			const seven = parse(sevenDay);
+			const valid = five !== null && seven !== null;
+			const dirty = enabled !== persisted.enabled || five !== persisted.fiveHourThreshold || seven !== persisted.sevenDayThreshold;
+			const submit = () => {
+				if (!valid || busy || !dirty) return;
+				onSave({
+					enabled,
+					fiveHourThreshold: five,
+					sevenDayThreshold: seven
+				});
+			};
+			const reasons = persisted.reasons.map((reason) => t(reason === "fiveHour" ? "guardReasonFiveHour" : reason === "sevenDay" ? "guardReasonSevenDay" : "guardReasonQuotaError"));
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: CodexSignIn_module_css_default.guard,
+				"aria-label": t("guardTitle"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CodexSignIn_module_css_default.quotaHead,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("guardTitle") }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							role: "status",
+							className: persisted.paused ? CodexSignIn_module_css_default.error : CodexSignIn_module_css_default.notice,
+							children: persisted.paused ? `${t("guardPaused")}${reasons.length > 0 ? `（${reasons.join(" / ")}）` : ""}${persisted.resumeAt !== null ? ` · ${t("guardResumeAt")} ${new Date(persisted.resumeAt).toLocaleString()}` : ""}` : t("guardIdle")
+						})]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CodexSignIn_module_css_default.guardToggle,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
+							checked: enabled,
+							label: t("guardEnable"),
+							disabled: busy,
+							onChange: (next) => setEnabled(next)
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t("guardEnable") })]
+					}),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: CodexSignIn_module_css_default.guardFields,
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+								className: CodexSignIn_module_css_default.guardField,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: CodexSignIn_module_css_default.label,
+									children: t("guardFiveHour")
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
+									type: "number",
+									min: 0,
+									max: 100,
+									step: 1,
+									value: fiveHour,
+									disabled: busy,
+									"aria-label": t("guardFiveHour"),
+									onChange: (event) => setFiveHour(event.target.value)
+								})]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("label", {
+								className: CodexSignIn_module_css_default.guardField,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: CodexSignIn_module_css_default.label,
+									children: t("guardSevenDay")
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Input, {
+									type: "number",
+									min: 0,
+									max: 100,
+									step: 1,
+									value: sevenDay,
+									disabled: busy,
+									"aria-label": t("guardSevenDay"),
+									onChange: (event) => setSevenDay(event.target.value)
+								})]
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+								variant: "primary",
+								size: "sm",
+								disabled: busy || !valid || !dirty,
+								onClick: submit,
+								children: busy ? t("working") : t("guardSave")
+							})
+						]
+					}),
+					!valid ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: CodexSignIn_module_css_default.error,
+						children: t("guardInvalid")
+					}) : null,
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: CodexSignIn_module_css_default.hint,
+						children: t("guardHint")
 					})
 				]
 			});
@@ -998,8 +1157,129 @@ window.__ModuleLoader__.load({
 			"StateDot",
 			"IconCopyOutlineRegular",
 			"IconLinkOutlineRegular",
-			"IconLoadingOutlineRegular"
+			"IconLoadingOutlineRegular",
+			"Switch"
 		];
+		//#endregion
+		//#region \0codex-css:src/client/GuardBanner.module.css.mjs
+		const css = ".ooY2Yq_banner{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 16px;padding:10px 14px;font-size:13px;line-height:1.5;display:flex}.ooY2Yq_body{flex:260px;gap:4px;min-width:0;display:grid}.ooY2Yq_head{flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;display:flex}.ooY2Yq_status{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.ooY2Yq_meta{color:var(--dsw-alias-label-tertiary);flex-wrap:wrap;gap:4px 14px;font-size:12px;display:flex}.ooY2Yq_error{color:var(--dsw-alias-state-error-primary);font-size:12px}.ooY2Yq_actions{flex-wrap:wrap;flex:none;align-items:center;gap:8px;display:flex}";
+		const tagId = "dsh-codex-oauth/GuardBanner.module.css";
+		if (typeof document !== "undefined") {
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]");
+			const tag = existing ?? document.createElement("style");
+			if (tag.textContent !== css) tag.textContent = css;
+			if (!existing) {
+				tag.dataset.plugin = "dsh-codex-oauth";
+				tag.dataset.pluginCss = tagId;
+				document.head.appendChild(tag);
+			}
+		}
+		var GuardBanner_module_css_default = {
+			"actions": "ooY2Yq_actions",
+			"banner": "ooY2Yq_banner",
+			"body": "ooY2Yq_body",
+			"error": "ooY2Yq_error",
+			"head": "ooY2Yq_head",
+			"meta": "ooY2Yq_meta",
+			"status": "ooY2Yq_status"
+		};
+		//#endregion
+		//#region src/client/GuardBanner.tsx
+		/**
+		* Conversation-level quota banner: tells the user when new Codex requests are
+		* held and offers to cancel the current wait or resume immediately.
+		*
+		* @module dsh-codex-oauth/client/GuardBanner
+		*/
+		const POLL_MS = 2e3;
+		function GuardBanner({ getApi, t }) {
+			const [guard, setGuard] = (0, react.useState)(null);
+			const [busy, setBusy] = (0, react.useState)(null);
+			const [failure, setFailure] = (0, react.useState)(null);
+			(0, react.useEffect)(() => {
+				let disposed = false;
+				let timer;
+				const poll = async () => {
+					const api = getApi();
+					if (api !== void 0) try {
+						const next = unwrap(await api.status());
+						if (!disposed) setGuard(next.guard ?? null);
+					} catch {}
+					if (!disposed) timer = setTimeout(() => {
+						poll();
+					}, POLL_MS);
+				};
+				poll();
+				return () => {
+					disposed = true;
+					clearTimeout(timer);
+				};
+			}, [getApi]);
+			const act = async (action) => {
+				const api = getApi();
+				if (api === void 0 || busy !== null) return;
+				setBusy(action);
+				setFailure(null);
+				try {
+					const value = unwrap(action === "cancel" ? await api.cancelGuardWaiting() : await api.resumeGuard());
+					setGuard(value.guard ?? null);
+				} catch (error) {
+					setFailure(error instanceof Error && error.message !== "" ? error.message : t("guardActionFailed"));
+				} finally {
+					setBusy(null);
+				}
+			};
+			if (guard === null || !guard.enabled) return null;
+			if (!guard.paused && guard.waiting === 0) return null;
+			const reasons = guard.reasons.map((reason) => t(reason === "fiveHour" ? "guardReasonFiveHour" : reason === "sevenDay" ? "guardReasonSevenDay" : "guardReasonQuotaError"));
+			const waiting = guard.waiting > 0 ? `${t("dockWaiting")} ${guard.waiting}` : null;
+			const resumeAt = guard.resumeAt === null ? null : `${t("guardResumeAt")} ${new Date(guard.resumeAt).toLocaleTimeString()}`;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: GuardBanner_module_css_default.banner,
+				"aria-label": t("guardTitle"),
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: GuardBanner_module_css_default.body,
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: GuardBanner_module_css_default.head,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("guardTitle") }), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+								role: "status",
+								className: GuardBanner_module_css_default.status,
+								children: [t("dockPaused"), reasons.length > 0 ? `（${reasons.join(" / ")}）` : ""]
+							})]
+						}),
+						waiting !== null || resumeAt !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: GuardBanner_module_css_default.meta,
+							children: [waiting !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: waiting }) : null, resumeAt !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: resumeAt }) : null]
+						}) : null,
+						failure !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: GuardBanner_module_css_default.error,
+							role: "alert",
+							children: failure
+						}) : null
+					]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: GuardBanner_module_css_default.actions,
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+						variant: "outline",
+						size: "sm",
+						disabled: busy !== null || guard.waiting === 0,
+						onClick: () => {
+							act("cancel");
+						},
+						children: busy === "cancel" ? t("working") : t("dockCancelWaiting")
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+						variant: "primary",
+						size: "sm",
+						disabled: busy !== null,
+						onClick: () => {
+							act("resume");
+						},
+						children: busy === "resume" ? t("working") : t("dockResumeNow")
+					})]
+				})]
+			});
+		}
 		//#endregion
 		//#region src/client/ErrorBoundary.tsx
 		/**
@@ -1083,6 +1363,25 @@ window.__ModuleLoader__.load({
 			testHint: "测试仅查询额度，不发送模型请求。",
 			testing: "正在测试连接…",
 			quotaConnected: "额度接口连接成功",
+			guardTitle: "额度重置后自动接续",
+			guardEnable: "额度不足时暂停新的 Codex 请求，重置后自动接续",
+			guardFiveHour: "5 小时阈值（剩余 %）",
+			guardSevenDay: "7 天阈值（剩余 %）",
+			guardHint: "剩余额度达到或低于阈值时暂停新的 Codex 请求；额度重置或恢复到阈值以上后自动接续。暂停期间至少每小时重新检查一次额度，因此重置提前时会更早接续。已经在进行的请求不会被中断。阈值设为 0% 时，根据模型请求返回的额度耗尽错误识别。",
+			guardSave: "保存自动接续设置",
+			guardSaved: "自动接续设置已保存。",
+			guardPaused: "已暂停，等待额度重置",
+			guardIdle: "未暂停",
+			guardResumeAt: "预计恢复",
+			guardReasonFiveHour: "5 小时额度达到阈值",
+			guardReasonSevenDay: "7 天额度达到阈值",
+			guardReasonQuotaError: "模型请求返回额度耗尽",
+			guardInvalid: "阈值需为 0 到 100 的数字。",
+			dockPaused: "额度不足，新的 Codex 请求已暂停",
+			dockWaiting: "等待接续的请求",
+			dockCancelWaiting: "取消等待",
+			dockResumeNow: "立即接续",
+			guardActionFailed: "操作未完成，请重试。",
 			remaining: "剩余",
 			primary: "主要额度",
 			secondary: "次要额度",
@@ -1143,6 +1442,25 @@ window.__ModuleLoader__.load({
 			testHint: "The test checks quota without sending a model request.",
 			testing: "Testing connection…",
 			quotaConnected: "Quota service connected",
+			guardTitle: "Auto-resume after quota reset",
+			guardEnable: "Hold new Codex requests when quota is low and resume after reset",
+			guardFiveHour: "5-hour threshold (remaining %)",
+			guardSevenDay: "7-day threshold (remaining %)",
+			guardHint: "New Codex requests pause when remaining quota reaches or falls below a threshold, and resume automatically after the quota resets or recovers above it. While paused, quota is re-checked at least hourly so an earlier reset resumes sooner. In-flight requests are not interrupted. At 0%, quota-exhaustion errors returned by model requests are the trigger.",
+			guardSave: "Save auto-resume settings",
+			guardSaved: "Auto-resume settings saved.",
+			guardPaused: "Paused until quota resets",
+			guardIdle: "Not paused",
+			guardResumeAt: "Expected resume",
+			guardReasonFiveHour: "5-hour quota reached threshold",
+			guardReasonSevenDay: "7-day quota reached threshold",
+			guardReasonQuotaError: "Model request reported quota exhaustion",
+			guardInvalid: "Thresholds must be numbers from 0 to 100.",
+			dockPaused: "Quota is low — new Codex requests are paused",
+			dockWaiting: "Requests waiting",
+			dockCancelWaiting: "Cancel waiting",
+			dockResumeNow: "Resume now",
+			guardActionFailed: "Action failed. Try again.",
 			remaining: "Remaining",
 			primary: "Primary limit",
 			secondary: "Secondary limit",
@@ -1267,6 +1585,7 @@ window.__ModuleLoader__.load({
 		/** The slot: one page in the settings sidebar. */
 		const SLOT = "settings.section";
 		const TOOLBAR = "conversation.input.right";
+		const DOCK = "conversation.input.dock";
 		/** This section's id, and the order it takes among the built-in sections. */
 		const SECTION_ID = "codex-oauth";
 		const SECTION_ORDER = 14;
@@ -1336,6 +1655,16 @@ window.__ModuleLoader__.load({
 				}, (props) => (0, react.createElement)(CodexQuotaButton, {
 					...props,
 					store,
+					t
+				})));
+				scoped.slots.inject(DOCK, () => scoped.slots.register({
+					name: DOCK,
+					id: "codex-oauth-resume",
+					order: 30,
+					locale: NS,
+					label: () => t("guardTitle")
+				}, () => (0, react.createElement)(GuardBanner, {
+					getApi,
 					t
 				})));
 			});

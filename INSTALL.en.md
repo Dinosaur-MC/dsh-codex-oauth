@@ -157,6 +157,18 @@ code and the address to enter it on, with a copy button.
 
 Click **Test connection** to check the quota endpoint and refresh the displayed limits. This does not call a model. Signing out deletes the Codex credential stored in Harness.
 
+### Auto-resume after quota reset
+
+In the **Auto-resume after quota reset** section of the Codex sign-in settings page:
+
+- turn on **Hold new Codex requests when quota is low and resume after reset**;
+- set independent **5-hour** and **7-day** thresholds (remaining percentage). When remaining quota reaches or falls below either threshold, new `openai-codex` requests wait at the `llm/stream` gate and continue automatically after the quota resets or recovers above the threshold (while paused, quota is re-checked at least hourly so an earlier reset resumes sooner); requests already in flight are not interrupted;
+- at **0%**, a quota-exhaustion error returned by a model request (for example ChatGPT usage limit) is the primary trigger for the pause, and requests continue after the estimated reset time or when the quota recovers.
+
+Settings are stored in `~/.dsh/codex-oauth-guard.json` (or `$DSH_HOME/codex-oauth-guard.json`) and contain only the switch and two thresholds, never credentials.
+
+While paused, a banner above the conversation composer shows the pause reasons, the number of waiting requests and the expected resume time. **Cancel waiting** ends the currently held requests; **Resume now** releases them immediately and keeps the gate open until quota recovers above the thresholds.
+
 ## 7. Use the Codex models
 
 Pick a model with provider `openai-codex`. Check that the ring prefers the 5-hour quota when available. Click it to inspect the windows and reset countdowns, then refresh once. Switching providers should hide the ring. A dash means unavailable, not zero.

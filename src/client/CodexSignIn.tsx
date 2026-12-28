@@ -23,16 +23,19 @@ import {
   IconLoadingOutlineRegular,
   Input,
   StateDot,
+  Switch,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { QuotaWindows } from './CodexQuotaButton.tsx'
 import { useQuota, type QuotaStore } from './quotaStore.ts'
 import type { MessageKey } from './locales.ts'
-import type { AttemptView, CodexStatus } from '../wire.ts'
+import type { AttemptView, CodexStatus, GuardConfig, GuardView } from '../wire.ts'
 import styles from './CodexSignIn.module.css'
 
 /** How often a running attempt is re-read. Short enough to feel live. */
 const POLL_MS = 1200
+/** How often a live guard view is re-read while the guard is enabled. */
+const GUARD_POLL_MS = 5000
 
 /** What the card needs to render. */
 export interface CodexSignInProps {
@@ -145,6 +148,7 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
 
   const phase = phaseOf(status)
   const signedIn = status?.signedIn
+  const guardEnabled = status?.guard?.enabled === true
   const previous = useRef(signedIn)
   useLayoutEffect(() => {
     if (previous.current !== undefined && previous.current !== signedIn) store.authChanged(Boolean(signedIn))
@@ -180,6 +184,30 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
       if (timer !== null) clearTimeout(timer)
     }
   }, [phase, reload, t])
+
+  // Keep an open settings page in step with quota guard pauses/resumes.
+  useEffect(() => {
+    if (remote !== 'ready' || !guardEnabled) return undefined
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const tick = async (): Promise<void> => {
+      const api = getApi()
+      if (api !== undefined) {
+        try {
+          const next = unwrap(await api.status())
+          if (!cancelled && mounted.current) setStatus(next)
+        } catch {
+          // A transient poll failure leaves the last known guard state visible.
+        }
+      }
+      if (!cancelled) timer = setTimeout(() => { void tick() }, GUARD_POLL_MS)
+    }
+    timer = setTimeout(() => { void tick() }, GUARD_POLL_MS)
+    return () => {
+      cancelled = true
+      if (timer !== null) clearTimeout(timer)
+    }
+  }, [remote, guardEnabled, getApi])
 
   /** Run one host action, surfacing whatever it says. */
   const run = useCallback(async (action: (api: CodexApi) => Promise<unknown>): Promise<void> => {
@@ -236,6 +264,13 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
     void run(async (api) => {
       setStatus(unwrap(await api.signOut()))
       setFlash(null)
+    })
+  }
+
+  const saveGuard = (next: GuardConfig): void => {
+    void run(async (api) => {
+      setStatus(unwrap(await api.setGuard(JSON.stringify(next))))
+      setFlash({ tone: 'done', text: t('guardSaved') })
     })
   }
 
@@ -363,8 +398,103 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
           ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void reload() }}>{t('retry')}</Button>
           : null}
       </div>
+
+      {ready && remote === 'ready' && status !== null && status.guard !== undefined
+        ? <GuardPanel guard={status.guard} busy={busy} onSave={saveGuard} t={t} />
+        : null}
     </div>
   )
+}
+
+function GuardPanel({ guard, busy, onSave, t }: {
+  guard: GuardView
+  busy: boolean
+  onSave: (next: GuardConfig) => void
+  t: (key: MessageKey) => string
+}): ReactElement {
+  const persisted = guard
+  const [enabled, setEnabled] = useState(persisted.enabled)
+  const [fiveHour, setFiveHour] = useState(String(persisted.fiveHourThreshold))
+  const [sevenDay, setSevenDay] = useState(String(persisted.sevenDayThreshold))
+  useEffect(() => {
+    setEnabled(persisted.enabled)
+    setFiveHour(String(persisted.fiveHourThreshold))
+    setSevenDay(String(persisted.sevenDayThreshold))
+  }, [persisted.enabled, persisted.fiveHourThreshold, persisted.sevenDayThreshold])
+  const parse = (value: string): number | null => {
+    if (value.trim() === '') return null
+    const number = Number(value)
+    return Number.isFinite(number) && number >= 0 && number <= 100
+      ? Math.round(number * 100) / 100
+      : null
+  }
+  const five = parse(fiveHour)
+  const seven = parse(sevenDay)
+  const valid = five !== null && seven !== null
+  const dirty = enabled !== persisted.enabled
+    || five !== persisted.fiveHourThreshold
+    || seven !== persisted.sevenDayThreshold
+  const submit = (): void => {
+    if (!valid || busy || !dirty) return
+    onSave({ enabled, fiveHourThreshold: five, sevenDayThreshold: seven })
+  }
+  const reasons = persisted.reasons.map((reason) => t(
+    reason === 'fiveHour' ? 'guardReasonFiveHour'
+      : reason === 'sevenDay' ? 'guardReasonSevenDay'
+        : 'guardReasonQuotaError',
+  ))
+  return <section className={styles.guard} aria-label={t('guardTitle')}>
+    <div className={styles.quotaHead}>
+      <strong>{t('guardTitle')}</strong>
+      <span role="status" className={persisted.paused ? styles.error : styles.notice}>
+        {persisted.paused
+          ? `${t('guardPaused')}${reasons.length > 0 ? `（${reasons.join(' / ')}）` : ''}${persisted.resumeAt !== null ? ` · ${t('guardResumeAt')} ${new Date(persisted.resumeAt).toLocaleString()}` : ''}`
+          : t('guardIdle')}
+      </span>
+    </div>
+    <div className={styles.guardToggle}>
+      <Switch
+        checked={enabled}
+        label={t('guardEnable')}
+        disabled={busy}
+        onChange={(next) => setEnabled(next)}
+      />
+      <span>{t('guardEnable')}</span>
+    </div>
+    <div className={styles.guardFields}>
+      <label className={styles.guardField}>
+        <span className={styles.label}>{t('guardFiveHour')}</span>
+        <Input
+          type="number"
+          min={0}
+          max={100}
+          step={1}
+          value={fiveHour}
+          disabled={busy}
+          aria-label={t('guardFiveHour')}
+          onChange={(event) => setFiveHour(event.target.value)}
+        />
+      </label>
+      <label className={styles.guardField}>
+        <span className={styles.label}>{t('guardSevenDay')}</span>
+        <Input
+          type="number"
+          min={0}
+          max={100}
+          step={1}
+          value={sevenDay}
+          disabled={busy}
+          aria-label={t('guardSevenDay')}
+          onChange={(event) => setSevenDay(event.target.value)}
+        />
+      </label>
+      <Button variant="primary" size="sm" disabled={busy || !valid || !dirty} onClick={submit}>
+        {busy ? t('working') : t('guardSave')}
+      </Button>
+    </div>
+    {!valid ? <div className={styles.error}>{t('guardInvalid')}</div> : null}
+    <div className={styles.hint}>{t('guardHint')}</div>
+  </section>
 }
 
 function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProps, 'store' | 't'> & {
@@ -563,4 +693,5 @@ export const REQUIRED_PRIMITIVES = [
   'IconCopyOutlineRegular',
   'IconLinkOutlineRegular',
   'IconLoadingOutlineRegular',
+  'Switch',
 ] as const

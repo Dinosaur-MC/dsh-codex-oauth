@@ -25,6 +25,27 @@ export type CodexQuota =
   | { readonly state: 'ready'; readonly windows: readonly QuotaWindow[]; readonly checkedAt: number }
   | { readonly state: 'signedOut' | 'expired' | 'limited' | 'unavailable' }
 
+/** Which quota window or request failure triggered a quota-guard pause. */
+export type GuardReason = 'fiveHour' | 'sevenDay' | 'quotaError'
+
+/** Persisted quota-guard settings. Thresholds are remaining percentages (0-100). */
+export interface GuardConfig {
+  readonly enabled: boolean
+  readonly fiveHourThreshold: number
+  readonly sevenDayThreshold: number
+}
+
+/** Live quota-guard settings and pause state. */
+export interface GuardView extends GuardConfig {
+  readonly paused: boolean
+  readonly reasons: readonly GuardReason[]
+  readonly pausedAt: number | null
+  /** When the gate is expected to open without another manual change; null when unknown. */
+  readonly resumeAt: number | null
+  /** Requests currently held at the llm/stream gate for this pause. */
+  readonly waiting: number
+}
+
 /** A page (and optional code) the flow wants the human to act on. Never a secret. */
 export interface NoticeView {
   readonly message: string
@@ -79,4 +100,5 @@ export interface CodexStatus {
   /** The flow's own user-facing name, taken from the registration. */
   readonly flowLabel: string | null
   readonly attempt: AttemptView
+  readonly guard: GuardView
 }

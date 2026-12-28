@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  GUARD_DEFAULTS, GUARD_FILE, QuotaGuard, isQuotaExhaustionFailure,
+  loadGuardConfig, parseGuardConfig, resetMinutesFromMessage, saveGuardConfig, windowMatches,
+} from '../lib/guard.js'
+
+const flush = async () => { await new Promise((resolve) => setImmediate(resolve)) }
+
+function quota(remainingPrimary, remainingSecondary, primaryResetAt, secondaryResetAt) {
+  return {
+    state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'primary', remaining: remainingPrimary, durationSeconds: 18_000, resetsAt: primaryResetAt },
+      { kind: 'secondary', remaining: remainingSecondary, durationSeconds: 604_800, resetsAt: secondaryResetAt },
+    ],
+  }
+}
+
+function streamText(text) {
+  return (async function* () {
+    yield { type: 'text-delta', index: 0, text }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })()
+}
+
+test('guard settings validate and round-trip through the DSH home file', async () => {
+  assert.deepEqual(parseGuardConfig({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }), {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0,
+  })
+  assert.equal(parseGuardConfig({ enabled: true, fiveHourThreshold: 101, sevenDayThreshold: 0 }), null)
+  assert.equal(parseGuardConfig({ enabled: true, fiveHourThreshold: -1, sevenDayThreshold: 0 }), null)
+  assert.equal(parseGuardConfig({ enabled: 'yes', fiveHourThreshold: 5, sevenDayThreshold: 0 }), null)
+  assert.equal(parseGuardConfig(null), null)
+
+  const home = await mkdtemp(join(tmpdir(), 'codex-guard-'))
+  try {
+    assert.deepEqual(loadGuardConfig(home), GUARD_DEFAULTS)
+    saveGuardConfig({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 }, home)
+    assert.deepEqual(loadGuardConfig(home), { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+    assert.deepEqual(JSON.parse(await readFile(join(home, GUARD_FILE), 'utf8')), {
+      enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+    })
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('window matching and quota-error recognition distinguish real exhaustion from transient limits', () => {
+  const five = { kind: 'primary', remaining: 5, durationSeconds: 18_000, resetsAt: null }
+  const seven = { kind: 'secondary', remaining: 5, durationSeconds: 604_800, resetsAt: null }
+  assert.equal(windowMatches(five, 'fiveHour'), true)
+  assert.equal(windowMatches(five, 'sevenDay'), false)
+  assert.equal(windowMatches(seven, 'sevenDay'), true)
+  assert.equal(windowMatches({ ...five, durationSeconds: null }, 'fiveHour'), true)
+  assert.equal(windowMatches({ ...seven, durationSeconds: null }, 'sevenDay'), true)
+
+  assert.equal(isQuotaExhaustionFailure({ code: 'QUOTA', message: 'anything' }), true)
+  assert.equal(isQuotaExhaustionFailure({ code: 'ACCOUNT_QUOTA', message: 'anything' }), true)
+  assert.equal(isQuotaExhaustionFailure({ code: 'RATE_LIMIT', message: '429 Too Many Requests' }), false)
+  assert.equal(isQuotaExhaustionFailure({
+    code: 'PI_AI_ERROR', status: 429,
+    message: 'You have hit your ChatGPT usage limit (plus plan). Try again in ~12 min.',
+  }), true)
+  assert.equal(isQuotaExhaustionFailure(new Error('usage_limit_reached')), true)
+  assert.equal(isQuotaExhaustionFailure(new Error('insufficient_quota')), true)
+  assert.equal(resetMinutesFromMessage('You have hit your ChatGPT usage limit. Try again in ~12 min.'), 12)
+  assert.equal(resetMinutesFromMessage('Try again in 2 hours.'), 120)
+  assert.equal(resetMinutesFromMessage('something else'), undefined)
+})
+
+test('threshold pauses at the remaining percentage and resumes after the window resets', async (t) => {
+  const start = 1_800_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let quotaValue = quota(5, 80, start + 60_000, start + 3_600_000)
+  let reads = 0
+  const guard = new QuotaGuard(async () => { reads += 1; return quotaValue }, {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    let view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['fiveHour'])
+    assert.equal(view.resumeAt, start + 60_000)
+
+    quotaValue = quota(100, 80, start + 5 * 3_600_000, start + 3_600_000)
+    t.mock.timers.tick(60_500)
+    await flush()
+    assert.equal(guard.view().paused, false)
+    t.mock.timers.tick(500)
+    await flush()
+    await flush()
+    assert.equal(reads >= 2, true)
+
+    // A 7-day threshold uses the secondary window and is independent of 5h.
+    quotaValue = quota(90, 8, start + 3_700_000, start + 120_000)
+    await guard.refreshNow()
+    view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['sevenDay'])
+    assert.equal(view.resumeAt, start + 120_000)
+
+    // Disabling the guard fails open immediately for a waiting request.
+    let nextCalls = 0
+    const wrapped = guard.wrap({ provider: 'openai-codex' }, () => {
+      nextCalls += 1
+      return streamText('released')
+    })
+    const pending = wrapped[Symbol.asyncIterator]().next()
+    await flush()
+    assert.equal(nextCalls, 0)
+    guard.configure({ enabled: false, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+    const first = await pending
+    assert.equal(first.value.text, 'released')
+    assert.equal(nextCalls, 1)
+    assert.equal(guard.view().paused, false)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('0% thresholds use model quota errors and hold only Codex requests until resume', async (t) => {
+  const start = 2_000_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const guard = new QuotaGuard(async () => quota(50, 80, start + 3_600_000, start + 7_200_000), {
+    enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
+  })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, false)
+
+    guard.noteFailure({
+      code: 'PI_AI_ERROR', status: 429,
+      message: 'You have hit your ChatGPT usage limit (plus plan). Try again in ~5 min.',
+    })
+    let view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['quotaError'])
+    assert.equal(view.resumeAt, start + 5 * 60_000 + 5_000)
+
+    let codexCalls = 0
+    let otherCalls = 0
+    const wrapped = guard.wrap({ provider: 'openai-codex' }, () => {
+      codexCalls += 1
+      return streamText('codex resumed')
+    })
+    const other = guard.wrap({ provider: 'deepseek' }, () => {
+      otherCalls += 1
+      return streamText('other')
+    })
+    const pending = wrapped[Symbol.asyncIterator]().next()
+    await flush()
+    assert.equal(codexCalls, 0)
+    assert.equal((await other[Symbol.asyncIterator]().next()).value.text, 'other')
+    assert.equal(otherCalls, 1)
+
+    t.mock.timers.tick(5 * 60_000 + 5_500)
+    await flush()
+    await flush()
+    const first = await pending
+    assert.equal(first.value.text, 'codex resumed')
+    assert.equal(codexCalls, 1)
+    view = guard.view()
+    assert.equal(view.paused, false)
+  } finally {
+    guard.dispose()
+  }
+})
+
+
+test('manual resume opens the gate until quota recovers and cancelWaiting ends held requests', async (t) => {
+  const start = 2_200_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let quotaValue = quota(5, 80, start + 60_000, start + 3_600_000)
+  const guard = new QuotaGuard(async () => quotaValue, {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, true)
+    assert.equal(guard.view().waiting, 0)
+    let nextCalls = 0
+    const wrapped = (options = { provider: 'openai-codex' }) => guard.wrap(options, () => {
+      nextCalls += 1
+      return streamText('ok')
+    })
+    const first = wrapped()[Symbol.asyncIterator]().next()
+    await flush()
+    assert.equal(guard.view().waiting, 1)
+    assert.equal(guard.cancelWaiting(), 1)
+    const ended = await first
+    assert.equal(ended.value.reason.kind, 'aborted')
+    assert.equal(ended.value.reason.failure.code, 'ABORTED')
+    assert.equal(nextCalls, 0)
+    assert.equal(guard.view().waiting, 0)
+    assert.equal(guard.view().paused, true)
+
+    const second = wrapped()[Symbol.asyncIterator]().next()
+    await flush()
+    assert.equal(guard.view().waiting, 1)
+    guard.resumeNow()
+    const resumed = await second
+    assert.equal(resumed.value.text, 'ok')
+    assert.equal(nextCalls, 1)
+    assert.equal(guard.view().paused, false)
+    assert.equal(guard.view().waiting, 0)
+    // The quota is still low, but the manual override keeps the gate open.
+    assert.equal((await wrapped()[Symbol.asyncIterator]().next()).value.text, 'ok')
+    assert.equal(nextCalls, 2)
+    assert.equal(guard.view().paused, false)
+
+    // Recovery clears the override; a later drop below the threshold pauses again.
+    quotaValue = quota(100, 80, start + 3_700_000, start + 3_600_000)
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, false)
+    quotaValue = quota(5, 80, start + 60_000, start + 3_600_000)
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, true)
+
+    // An aborted wait ends with an aborted finish without calling next().
+    const controller = new AbortController()
+    const aborted = wrapped({ provider: 'openai-codex', signal: controller.signal })[Symbol.asyncIterator]().next()
+    await flush()
+    controller.abort()
+    const stop = await aborted
+    assert.equal(stop.value.reason.kind, 'aborted')
+    assert.equal(stop.value.reason.failure.code, 'ABORTED')
+    assert.equal(nextCalls, 2)
+  } finally {
+    guard.dispose()
+  }
+})
+
+
+test('a long pause re-checks quota hourly so an early reset resumes waiting requests', async (t) => {
+  const start = 2_300_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let quotaValue = quota(5, 80, start + 5 * 3_600_000, start + 3 * 24 * 3_600_000)
+  let reads = 0
+  const guard = new QuotaGuard(async () => { reads += 1; return quotaValue }, {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    assert.equal(reads, 1)
+    assert.equal(guard.view().paused, true)
+    assert.equal(guard.view().resumeAt, start + 5 * 3_600_000)
+    const pending = guard.wrap({ provider: 'openai-codex' }, () => streamText('early reset resumed'))
+      [Symbol.asyncIterator]().next()
+    await flush()
+    // The reported reset is five hours away, but the check must still run within an hour.
+    t.mock.timers.tick(3_599_999)
+    await flush()
+    assert.equal(reads, 1)
+    // A reset card / plan change restores quota before the reported reset time.
+    quotaValue = quota(100, 80, start + 2 * 3_600_000, start + 3 * 24 * 3_600_000)
+    t.mock.timers.tick(2)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+    assert.equal(guard.view().paused, false)
+    const result = await pending
+    assert.equal(result.value.text, 'early reset resumed')
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a quota-exhaustion finish chunk pauses later Codex requests', async (t) => {
+  const start = 2_100_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const guard = new QuotaGuard(async () => quota(50, 80, start + 3_600_000, start + 7_200_000), {
+    enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
+  })
+  try {
+    await guard.refreshNow()
+    const failing = guard.wrap({ provider: 'openai-codex' }, () => (async function* () {
+      yield { type: 'finish', reason: { kind: 'error', failure: {
+        code: 'PI_AI_ERROR', status: 429,
+        message: 'You have hit your ChatGPT usage limit (plus plan).',
+      } } }
+    })())
+    const result = await failing[Symbol.asyncIterator]().next()
+    assert.equal(result.value.reason.kind, 'error')
+    const view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['quotaError'])
+
+    let nextCalls = 0
+    const later = guard.wrap({ provider: 'openai-codex' }, () => {
+      nextCalls += 1
+      return streamText('later')
+    })
+    const pending = later[Symbol.asyncIterator]().next()
+    await flush()
+    assert.equal(nextCalls, 0)
+    guard.dispose()
+    const released = await pending
+    assert.equal(released.value.text, 'later')
+    assert.equal(nextCalls, 1)
+  } finally {
+    guard.dispose()
+  }
+})

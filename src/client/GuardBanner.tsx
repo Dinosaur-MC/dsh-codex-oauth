@@ -1,0 +1,102 @@
+/**
+ * Conversation-level quota banner: tells the user when new Codex requests are
+ * held and offers to cancel the current wait or resume immediately.
+ *
+ * @module dsh-codex-oauth/client/GuardBanner
+ */
+import { useEffect, useState, type ReactElement } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { unwrap, type CodexApi } from './api.ts'
+import type { MessageKey } from './locales.ts'
+import type { GuardView } from '../wire.ts'
+import styles from './GuardBanner.module.css'
+
+const POLL_MS = 2000
+
+export interface GuardBannerProps {
+  readonly getApi: () => CodexApi | undefined
+  readonly t: (key: MessageKey) => string
+}
+
+export function GuardBanner({ getApi, t }: GuardBannerProps): ReactElement | null {
+  const [guard, setGuard] = useState<GuardView | null>(null)
+  const [busy, setBusy] = useState<'cancel' | 'resume' | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  useEffect(() => {
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = async (): Promise<void> => {
+      const api = getApi()
+      if (api !== undefined) {
+        try {
+          const next = unwrap(await api.status())
+          if (!disposed) setGuard((next as { guard?: GuardView }).guard ?? null)
+        } catch {
+          // Keep the last known state; a transient host failure must not hide the banner.
+        }
+      }
+      if (!disposed) timer = setTimeout(() => { void poll() }, POLL_MS)
+    }
+    void poll()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [getApi])
+
+  const act = async (action: 'cancel' | 'resume'): Promise<void> => {
+    const api = getApi()
+    if (api === undefined || busy !== null) return
+    setBusy(action)
+    setFailure(null)
+    try {
+      const next = action === 'cancel'
+        ? await api.cancelGuardWaiting()
+        : await api.resumeGuard()
+      const value = unwrap(next)
+      setGuard((value as { guard?: GuardView }).guard ?? null)
+    } catch (error) {
+      setFailure(error instanceof Error && error.message !== '' ? error.message : t('guardActionFailed'))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  if (guard === null || !guard.enabled) return null
+  if (!guard.paused && guard.waiting === 0) return null
+  const reasons = guard.reasons.map((reason) => t(
+    reason === 'fiveHour' ? 'guardReasonFiveHour'
+      : reason === 'sevenDay' ? 'guardReasonSevenDay'
+        : 'guardReasonQuotaError',
+  ))
+  const waiting = guard.waiting > 0 ? `${t('dockWaiting')} ${guard.waiting}` : null
+  const resumeAt = guard.resumeAt === null
+    ? null
+    : `${t('guardResumeAt')} ${new Date(guard.resumeAt).toLocaleTimeString()}`
+  return <section className={styles.banner} aria-label={t('guardTitle')}>
+    <div className={styles.body}>
+      <div className={styles.head}>
+        <strong>{t('guardTitle')}</strong>
+        <span role="status" className={styles.status}>
+          {t('dockPaused')}{reasons.length > 0 ? `（${reasons.join(' / ')}）` : ''}
+        </span>
+      </div>
+      {waiting !== null || resumeAt !== null
+        ? <div className={styles.meta}>
+          {waiting !== null ? <span>{waiting}</span> : null}
+          {resumeAt !== null ? <span>{resumeAt}</span> : null}
+        </div>
+        : null}
+      {failure !== null ? <div className={styles.error} role="alert">{failure}</div> : null}
+    </div>
+    <div className={styles.actions}>
+      <Button variant="outline" size="sm" disabled={busy !== null || guard.waiting === 0} onClick={() => { void act('cancel') }}>
+        {busy === 'cancel' ? t('working') : t('dockCancelWaiting')}
+      </Button>
+      <Button variant="primary" size="sm" disabled={busy !== null} onClick={() => { void act('resume') }}>
+        {busy === 'resume' ? t('working') : t('dockResumeNow')}
+      </Button>
+    </div>
+  </section>
+}

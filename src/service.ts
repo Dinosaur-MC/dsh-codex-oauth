@@ -24,7 +24,8 @@ import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Context } from '@deepseek-ai/cordis'
 import { FLOW_KEY, LOGIN_METHOD, grantFacts, maskAccountId } from './flow.ts'
-import type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, NoticeView, PromptView } from './wire.ts'
+import { loadGuardConfig, parseGuardConfig, QuotaGuard, saveGuardConfig } from './guard.ts'
+import type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, NoticeView, PromptView } from './wire.ts'
 import { QuotaReader } from './quota.ts'
 import { RouteProbe, type SettingsLike } from './route.ts'
 
@@ -36,6 +37,9 @@ export type {
   AttemptView,
   CodexQuota,
   CodexStatus,
+  GuardConfig,
+  GuardReason,
+  GuardView,
   NoticeView,
   PromptOptionView,
   PromptView,
@@ -150,6 +154,7 @@ export class CodexAuthService extends TypertRemoteService {
   /** The memoized route read. Container semantics, for the reason above. */
   private readonly route: RouteProbe
   private readonly usage = new QuotaReader()
+  private readonly guard: QuotaGuard
 
   /** The one live attempt, if any. Container semantics, for the reason above. */
   private readonly state: { attempt: Attempt | null } = { attempt: null }
@@ -160,6 +165,10 @@ export class CodexAuthService extends TypertRemoteService {
   constructor(ctx: Context) {
     super(ctx, SERVICE_KEY)
     this.route = new RouteProbe(() => this.seams.settings)
+    this.guard = new QuotaGuard(
+      () => this.usage.read(this.seams.credentials),
+      loadGuardConfig(),
+    )
 
     // Every seam arrives through a nested inject, so nothing here gates the
     // plugin's own activation. See the class note.
@@ -168,6 +177,7 @@ export class CodexAuthService extends TypertRemoteService {
     })
     ctx.inject(['credentials'], (scoped: Context) => {
       this.seams.credentials = scoped.credentials
+      void this.guard.refreshNow()
     })
     ctx.inject(['settings'], (scoped: Context) => {
       this.seams.settings = scoped.get('settings') as SettingsLike
@@ -183,6 +193,28 @@ export class CodexAuthService extends TypertRemoteService {
       this.state.attempt = null
       this.seams.authorization?.cancel(FLOW_KEY)
     }, 'codex-oauth: withdraw a running sign-in')
+
+    // Request-level gate: suspend Codex model calls while the quota guard is
+    // paused, and observe terminal quota failures on the returned stream.
+    ctx.effect(() => {
+      const events = ctx as unknown as {
+        on?: (event: string, listener: (options: unknown, next: () => AsyncIterable<unknown>) => AsyncIterable<unknown>, options?: { readonly global?: boolean }) => () => void
+      }
+      let disposeGate: (() => void) | undefined
+      if (typeof events.on === 'function') {
+        try {
+          disposeGate = events.on('llm/stream', (options, next) => this.guard.wrap(options, next), { global: true })
+        } catch (error) {
+          console.warn('[dsh-codex-oauth] could not install the quota guard llm/stream gate', error)
+        }
+      } else {
+        console.warn('[dsh-codex-oauth] ctx.on unavailable; quota guard llm/stream gate not installed')
+      }
+      return () => {
+        disposeGate?.()
+        this.guard.dispose()
+      }
+    }, 'codex-oauth: quota guard stream gate')
   }
 
   /**
@@ -225,6 +257,7 @@ export class CodexAuthService extends TypertRemoteService {
       flowAvailable: entry !== undefined,
       flowLabel: entry === undefined ? null : entry.label,
       attempt: this.attemptView(),
+      guard: this.guard.view(),
     }
   }
 
@@ -318,7 +351,10 @@ export class CodexAuthService extends TypertRemoteService {
         // panel, which would reopen it on every settings visit.
         attempt.notice = null
         attempt.phase = outcome.status === 'authorized' ? 'authorized' : 'cancelled'
-        if (outcome.status === 'authorized') this.usage.invalidate()
+        if (outcome.status === 'authorized') {
+          this.usage.invalidate()
+          void this.guard.refreshNow()
+        }
         // A route the user has just added or removed is exactly the kind of
         // change that follows a sign-in, so the memo is dropped with it.
         this.route.invalidate()
@@ -387,6 +423,7 @@ export class CodexAuthService extends TypertRemoteService {
     this.seams.authorization?.cancel(FLOW_KEY)
     await credentials.deleteRecord(FLOW_KEY)
     this.usage.invalidate()
+    this.guard.onSignedOut()
     this.route.invalidate()
     return this.status()
   }
@@ -394,6 +431,44 @@ export class CodexAuthService extends TypertRemoteService {
   @Remote
   async quota(): Promise<CodexQuota> {
     return this.usage.read(this.seams.credentials)
+  }
+
+  /**
+   * Persist and apply the quota-guard settings.
+   * @param payload - JSON with `enabled`, `fiveHourThreshold` and `sevenDayThreshold`.
+   * @returns the refreshed status including the live guard view.
+   */
+  @Remote
+  async setGuard(payload: string): Promise<CodexStatus> {
+    let parsed: GuardConfig | null = null
+    try {
+      const raw: unknown = JSON.parse(typeof payload === 'string' ? payload : '')
+      parsed = parseGuardConfig(raw)
+    } catch {
+      parsed = null
+    }
+    if (parsed === null) throw new Error('自动接续设置无效：需要布尔开关和 0–100 的阈值')
+    this.guard.configure(parsed)
+    try {
+      saveGuardConfig(parsed)
+    } catch (error) {
+      console.warn('[dsh-codex-oauth] could not persist quota guard settings', error)
+    }
+    return this.status()
+  }
+
+  /** Release waiting Codex requests now; the gate stays open until quota recovers. */
+  @Remote
+  async resumeGuard(): Promise<CodexStatus> {
+    this.guard.resumeNow()
+    return this.status()
+  }
+
+  /** Cancel Codex requests currently waiting at the quota gate. */
+  @Remote
+  async cancelGuardWaiting(): Promise<CodexStatus> {
+    this.guard.cancelWaiting()
+    return this.status()
   }
 
   /** The wire view of the current attempt, defaulting to idle. */

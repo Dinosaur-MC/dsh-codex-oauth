@@ -7,6 +7,7 @@ Sign in to OpenAI Codex with your ChatGPT Plus or Pro subscription, without an A
 - **5-hour and 7-day quota:** The ring beside the model picker prioritizes the 5-hour window. Click it to see remaining percentages and reset countdowns for each window.
 - **Connection test:** Check the quota endpoint in **Account menu → Settings → Codex sign-in** without sending a model request.
 - **Shared updates:** Settings and the composer refresh together and clear their quota data on sign-out.
+- **Auto-resume after quota reset:** switch on holding new Codex LLM requests at configurable 5-hour and 7-day remaining thresholds; held requests continue after the quota resets, and a conversation banner offers Cancel waiting or Resume now. At 0%, the quota-exhaustion error returned by model requests is the trigger.
 
 Based on [upstream v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18), this fork is maintained independently by [zc1378273677-create](https://github.com/zc1378273677-create) under the original [MIT license](LICENSE). It is not endorsed by upstream, OpenAI or DeepSeek. The signed-out screenshot and earlier integration results come from upstream. See [Security](SECURITY.md) for details on quota requests.
 
@@ -37,7 +38,7 @@ In **Account menu → Settings → Models**, check for `openai-codex`. Add it on
 
 Open **Account menu → Settings → Codex sign-in**.
 
-![Codex sign-in, not signed in](assets/screenshot-settings.png)
+![Codex sign-in, not signed in (including auto-resume settings)](assets/screenshot-settings.png)
 
 Press the button and pick a login method: **Browser login** (default — the page
 opens in a new tab, the callback lands on `127.0.0.1:1455`) or **Device code**
@@ -57,9 +58,17 @@ Settings and the ring share a quota check every five minutes and at reset; count
 
 `—` means unavailable, not zero. Click for details. If authorization expired, refresh the display after normal Codex use lets pi-ai renew the grant, or sign in again.
 
+### Auto-resume after quota reset
+
+In the **Auto-resume after quota reset** section of the settings page, turn on the switch and set independent **5-hour** and **7-day** thresholds (remaining percentage, 0–100). When remaining quota reaches or falls below either threshold, new `openai-codex` requests wait at the `llm/stream` gate; a request that is already in flight is not interrupted. When the quota window resets or the remaining quota recovers above the threshold, waiting requests continue automatically. While paused, quota is re-checked at least hourly, so an earlier reset (reset card, granted reset or plan change) is detected and resumes requests within the hour.
+
+At **0%**, a quota-exhaustion error returned by a model request (for example ChatGPT usage limit) is the primary trigger for the pause; requests continue after the estimated reset time or when the quota recovers. Settings live in `~/.dsh/codex-oauth-guard.json` (or `$DSH_HOME/codex-oauth-guard.json`) and contain only the switch and thresholds, never credentials.
+
+While paused, a banner above the conversation composer shows the pause reasons, the number of waiting requests and the expected resume time. **Cancel waiting** ends the currently held requests so you can send again later; **Resume now** releases held requests immediately and keeps the gate open until quota recovers above the thresholds.
+
 ## Verified
 
-This build was checked with DSH `0.4.0-rc.1` for packaged installs (`hoisted`/`isolated` × `autoInstallPeers`), local links and cold starts. An isolated instance also loaded the real browser bundle and exercised the settings sign-in card and the quota control beside the model picker. Automated tests use simulated accounts and quota responses; the isolated OAuth probe stops at the authorize URL or device-code prompt, without completing a live sign-in, quota request or model call. Versions below `0.4.0-rc.1` are outside this branch's support range. See [VERIFICATION.md](VERIFICATION.md) for the scope and historical upstream results.
+This build was checked with DSH `0.4.0-rc.1` for packaged installs (`hoisted`/`isolated` × `autoInstallPeers`), local links and cold starts. An isolated instance also loaded the real browser bundle and exercised the settings sign-in card, the auto-resume controls and the quota control beside the model picker. Automated tests use simulated accounts and quota responses; the isolated OAuth probe stops at the authorize URL or device-code prompt, without completing a live sign-in, quota request or model call. Versions below `0.4.0-rc.1` are outside this branch's support range. See [VERIFICATION.md](VERIFICATION.md) for the scope and historical upstream results.
 
 ## Not working?
 
