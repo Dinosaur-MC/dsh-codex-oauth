@@ -1,5 +1,13 @@
 # VERIFICATION
 
+## Quota decimal places - 0.1.2-quota.4
+
+`tests/render.test.mjs` checks all three display formats across settings, the
+composer ring, its accessible label and the open popover. Changing precision
+does not request quota again or round the ring geometry or warning threshold.
+Tests cover reload, invalid settings and unavailable local storage. The settings
+screenshot is a redacted user-provided example of the two-decimal format.
+
 ## Settings quota and connection test - 0.1.2-quota.3
 
 The settings page and composer share one quota request and refresh timer. The ring
