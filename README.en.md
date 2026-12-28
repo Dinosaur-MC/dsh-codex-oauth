@@ -5,6 +5,7 @@
 Sign in to OpenAI Codex with your ChatGPT Plus or Pro subscription, without an API key. This unofficial fork keeps the original OAuth flow, adds the features below, and adapts [zc1378273677-create's quota fork](https://github.com/zc1378273677-create/dsh-codex-oauth) to **DeepSeek Harness 0.4.0-rc.1** (`remote:codexAuth`, `/client` UI primitives, React 19 and `react-dom` platform modules, 0.4 dev dependencies and regression tests) while keeping OAuth and KEYLESS routing.
 
 - **5-hour and 7-day quota:** The ring beside the model picker prioritizes the 5-hour window. Click it to see remaining percentages and reset countdowns for each window.
+- **Color by usage:** Optionally color the ring, percentages and bars by remaining quota. Off by default.
 - **Connection test:** Check the quota endpoint in **Account menu → Settings → Codex sign-in** without sending a model request.
 - **Shared updates:** Settings and the composer refresh together and clear their quota data on sign-out.
 - **Auto-resume after quota reset:** switch on holding new Codex LLM requests at configurable 5-hour and 7-day remaining thresholds; held requests continue after the quota resets, and a conversation banner offers Cancel waiting or Resume now. At 0%, the quota-exhaustion error returned by model requests is the trigger.
@@ -46,13 +47,15 @@ for when the browser is on another machine.
 
 After sign-in, the page shows your masked account, plan, sign-in expiry and remaining quota for each window. **Test connection** requests fresh quota and shows the result and update time. It checks the quota endpoint only, not model inference. **Sign out** deletes the credential.
 
-![Connection test and remaining 5-hour and 7-day quota, with account details redacted and background removed](assets/settings-quota.webp)
-
 ### Remaining quota
 
-![Desktop screenshot: the ring to the left of the model name shows 36% remaining](assets/codex-quota.webp)
+Turn on **Color by usage** at the bottom of the quota card in **Settings → Codex sign-in**. By default the ring and bars use the theme's text color. When enabled, each window is green above 50% remaining, orange above 20% through 50%, and red at 20% or less. The switch setting is saved locally.
+
+![Color by usage enabled in Codex settings with 99% of the 7-day quota remaining. Account details are redacted.](assets/settings-quota.webp)
 
 Select `openai-codex` to see the **5-hour quota remaining** beside the model picker. If the 5-hour window is missing, the ring shows the lowest remaining percentage across the available windows. Click the ring to see each window (for example, 5 hours and 7 days), its reset countdown, the last update time and a refresh button.
+
+![The ring, 99% label and progress bar in the open quota panel all appear in green.](assets/codex-quota.webp)
 
 Settings and the ring share a quota check every five minutes and at reset; countdown ticks are local. Switching providers hides the ring. Scheduled checks stop when neither view is mounted. The ring requires `conversation.input.right`, `modelSelection.next` and `useDocumentPortal`.
 

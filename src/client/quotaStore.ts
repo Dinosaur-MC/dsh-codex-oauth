@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { CodexQuota } from '../wire.ts'
 
 const REFRESH_MS = 5 * 60_000
+const COLOR_KEY = 'dsh-codex-oauth.quotaColors'
 const errors = {
   signedOut: 'quotaSignedOut', expired: 'quotaExpired', limited: 'quotaLimited', unavailable: 'quotaUnavailable',
 } as const
@@ -11,15 +12,31 @@ interface Snapshot {
   busy: boolean
 }
 
+function readColors() {
+  try { return window.localStorage.getItem(COLOR_KEY) === '1' } catch { return false }
+}
+
 /** One request and one refresh timer for the settings page and all visible rings. */
 export function createQuotaStore(read: () => Promise<CodexQuota>) {
   const listeners = new Set<() => void>()
   let snapshot: Snapshot = { busy: false }
+  let colors = readColors()
+  let unsaved = false
+  let view = { ...snapshot, colors, unsaved }
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function publish(next: Snapshot) {
     snapshot = next
+    view = { ...snapshot, colors, unsaved }
     listeners.forEach((notify) => notify())
+  }
+
+  function setColors(enabled: boolean) {
+    colors = enabled
+    unsaved = false
+    try { window.localStorage.setItem(COLOR_KEY, enabled ? '1' : '0') } catch { unsaved = true }
+    // Keep the request identity intact when a preference changes mid-refresh.
+    publish(snapshot)
   }
 
   async function refresh() {
@@ -48,7 +65,7 @@ export function createQuotaStore(read: () => Promise<CodexQuota>) {
       listeners.delete(notify)
       if (!listeners.size) {
         clearTimeout(timer)
-        snapshot = { busy: false }
+        publish({ busy: false })
       }
     }
   }
@@ -59,21 +76,22 @@ export function createQuotaStore(read: () => Promise<CodexQuota>) {
       publish({ quota: { state: 'signedOut' }, busy: false })
       return
     }
-    snapshot = { busy: false }
+    publish({ busy: false })
     void refresh()
   }
 
-  return { subscribe, getSnapshot: () => snapshot, refresh, authChanged }
+  return { subscribe, getSnapshot: () => view, refresh, authChanged, setColors }
 }
 
 export type QuotaStore = ReturnType<typeof createQuotaStore>
 
 export function useQuota(store: QuotaStore) {
-  const { quota, busy } = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const { quota, busy, colors, unsaved } = useSyncExternalStore(store.subscribe, store.getSnapshot)
   return {
     ready: quota?.state === 'ready' ? quota : null,
     error: quota && quota.state !== 'ready' ? errors[quota.state] : null,
     busy: busy || !quota,
+    colors, unsaved, setColors: store.setColors,
     refresh: store.refresh,
   }
 }

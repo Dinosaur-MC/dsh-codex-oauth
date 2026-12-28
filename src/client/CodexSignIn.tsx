@@ -15,7 +15,7 @@
  *
  * @module dsh-codex-oauth/client/CodexSignIn
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import {
   Button,
   IconCopyOutlineRegular,
@@ -501,7 +501,8 @@ function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProp
   signingOut: boolean
   signOut: () => void
 }) {
-  const { ready, error, busy, refresh } = useQuota(store)
+  const { ready, error, busy, refresh, colors, unsaved, setColors } = useQuota(store)
+  const colorHint = useId()
   return <div className={styles.signedIn}>
     <div className={styles.actions}>
       <Button variant="outline" size="sm" disabled={busy || signingOut} onClick={refresh}>{t('testConnection')}</Button>
@@ -519,8 +520,14 @@ function SignedInActions({ store, t, signingOut, signOut }: Pick<CodexSignInProp
       </div>
       {busy && <progress aria-label={t('testing')} />}
       {ready && <div className={styles.windows}>
-        <QuotaWindows windows={ready.windows} t={t} />
+        <QuotaWindows windows={ready.windows} t={t} colors={colors} />
       </div>}
+      <label className={styles.colorSetting}>
+        <span>{t('quotaColors')}<span id={colorHint} className={styles.notice}>{t('quotaColorsHint')}</span></span>
+        <input type="checkbox" role="switch" aria-label={t('quotaColors')} aria-describedby={colorHint} checked={colors}
+          onChange={(event) => setColors(event.currentTarget.checked)} />
+      </label>
+      {unsaved && <span role="status" className={styles.notice}>{t('colorUnsaved')}</span>}
     </section>
   </div>
 }

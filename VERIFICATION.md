@@ -4,7 +4,9 @@
 
 Checked on **2026-12-27**, then revised and re-verified on **2026-12-28** after two
 independent review rounds, merging origin/main's `0.1.2-quota.3` settings-quota
-feature, and adding auto-resume after quota reset (settings card, conversation banner and manual cancel/resume), against the installed, packaged DSH **0.4.0-rc.1** (asar;
+and `0.1.2-quota.5` optional-quota-colors features, and adding auto-resume after
+quota reset (settings card, conversation banner and manual cancel/resume),
+against the installed, packaged DSH **0.4.0-rc.1** (asar;
 Node and embedded runtime **v24.22.3**, pnpm **12.4.2**) on Windows. This branch is
 based on the zc quota fork and declares `engines.dsh: ^0.4.0-rc.1` and optional
 host peers at the same version. It has **not been pushed or tagged**, and the live
@@ -52,6 +54,10 @@ records for DSH 0.2/0.3 and do not describe this build.
   the associated tests, screenshot and documentation. The DSH 0.4
   `remote:codexAuth` / `/client` wiring and the OAuth popup and state-machine
   fixes above are retained.
+- Merged origin/main's `0.1.2-quota.5` optional quota colors feature onto the
+  0.4 line: the local-storage **Color by usage** switch, green/orange/red tones
+  for the ring, percentage and bars, and the associated styles, tests and
+  screenshots. The branch version remains `0.2.0-quota.0`.
 - Added auto-resume after quota reset, inspired by `dsh-save-money`'s
   `llm/stream` gate: a settings switch plus independent 5-hour and 7-day
   remaining-percentage thresholds. While paused, new `openai-codex` LLM requests wait at the
@@ -74,10 +80,11 @@ records for DSH 0.2/0.3 and do not describe this build.
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **92/92 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **95/95 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
-  shared-store, five-hour preference and style-refresh tests, and the quota
-  auto-resume gate's threshold/error/gate/persistence/UI tests).
+  shared-store, five-hour preference, style-refresh and optional quota-color
+  tests, and the quota auto-resume gate's threshold/error/gate/persistence/UI
+  tests).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
@@ -126,6 +133,15 @@ records for DSH 0.2/0.3 and do not describe this build.
   Desktop profile upgrades, publishing this branch or creating a tag remain
   unperformed; the GitHub install ref in the READMEs points at this branch and
   only works after the branch is pushed.
+
+## Optional quota colors - 0.1.2-quota.5
+
+`tests/render.test.mjs` checks the default neutral state, the 50% and 20%
+thresholds, switching during a refresh, persistence and unavailable storage.
+The 99% weekly-only case checks that the bundled CSS targets the ring strokes
+and number directly with the popover open and closed. This checks CSS rules,
+not visual contrast in the running desktop app. The user-provided screenshots
+show the enabled switch and matching green ring, percentage and bar at 99%.
 
 ## Settings quota and connection test - 0.1.2-quota.3
 
