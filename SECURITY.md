@@ -29,7 +29,10 @@ one in-flight request, and forced reads are limited to one per 10 seconds. A
 429 response backs off by `Retry-After` (or exponentially from one minute,
 capped at 15 minutes); expired grants cool down for 60 seconds and other
 failures for 15 seconds. The snapshot is not persisted; sign-out and unload
-cancel an in-flight request and clear it. While auto-resume is enabled, Codex
+cancel an in-flight request and clear it. When credentials are ready at startup
+or a sign-in completes, the host warms the shared snapshot with one read so the
+first ring paint does not wait for the network; a warm-up that finds no grant
+is not committed (no cached state and no failure cooldown). While auto-resume is enabled, Codex
 stream activity was seen in the last 10 seconds, and remaining quota is within
 10 points of a configured threshold, the effective TTL is 60 seconds instead of
 five minutes; the manual-refresh interval and failure/429 cooldowns still apply.

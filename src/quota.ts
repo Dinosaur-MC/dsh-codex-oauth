@@ -26,6 +26,11 @@ export interface QuotaReadOptions {
   readonly force?: boolean
   /** Effective cache TTL for this read; defaults to QUOTA_TTL_MS. */
   readonly ttlMs?: number | undefined
+  /**
+   * Warm the source before a view needs it. A signed-out result is returned
+   * without being committed, so it cannot start a cooldown before sign-in.
+   */
+  readonly prefetch?: boolean
 }
 
 interface AttemptOutcome {
@@ -161,6 +166,9 @@ export class QuotaReader {
     const result = this.request(credentials, controller.signal)
       .then((outcome) => {
         if (this.pending?.controller !== controller) return outcome.quota
+        // A background warm-up must not turn "not signed in yet" into a
+        // cached signed-out result with a failure cooldown.
+        if (options.prefetch === true && outcome.quota.state === 'signedOut') return outcome.quota
         this.commit(outcome, Date.now())
         return outcome.quota
       })

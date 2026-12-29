@@ -67,6 +67,36 @@ export interface RemoteService {
   readonly [service: string]: unknown
 }
 
+/** One provider/model choice as the official model picker reports it. */
+export interface ModelSelection {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
+
+/** The model picker's live snapshot for one session. */
+export interface ModelDirectorySnapshot {
+  /** The effective model: the session selection, or the catalog default. */
+  readonly current: ModelSelection | null
+  /** A selection the picker has sent but the server has not yet echoed. */
+  readonly pending: ModelSelection | null
+}
+
+/** The store the model picker renders from. */
+export interface ModelDirectoryStore {
+  getSnapshot(): ModelDirectorySnapshot
+  subscribe(listener: () => void): () => void
+}
+
+/**
+ * The host's official per-session model directory service. Owned by the model
+ * picker plugin and read lazily: a host without it falls back to the session
+ * projection instead of losing the ring.
+ */
+export interface ModelDirectoriesService {
+  directoryFor(sessionId: string): { readonly store: ModelDirectoryStore }
+}
+
 /** The client context shape this plugin relies on. */
 export interface ClientContext {
   effect(callback: () => unknown, label?: string): void

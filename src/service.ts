@@ -182,7 +182,7 @@ export class CodexAuthService extends TypertRemoteService {
     })
     ctx.inject(['credentials'], (scoped: Context) => {
       this.seams.credentials = scoped.credentials
-      void this.guard.refreshNow()
+      this.warmQuota()
     })
     ctx.inject(['settings'], (scoped: Context) => {
       this.seams.settings = scoped.get('settings') as SettingsLike
@@ -359,7 +359,7 @@ export class CodexAuthService extends TypertRemoteService {
         attempt.phase = outcome.status === 'authorized' ? 'authorized' : 'cancelled'
         if (outcome.status === 'authorized') {
           this.usage.invalidate()
-          void this.guard.refreshNow()
+          this.warmQuota()
         }
         // A route the user has just added or removed is exactly the kind of
         // change that follows a sign-in, so the memo is dropped with it.
@@ -441,11 +441,26 @@ export class CodexAuthService extends TypertRemoteService {
    * @param options - force bypasses the TTL while keeping the rate gates.
    * @returns the latest snapshot.
    */
-  private readQuota(options: { readonly force?: boolean } = {}): Promise<CodexQuota> {
+  private readQuota(options: { readonly force?: boolean; readonly prefetch?: boolean } = {}): Promise<CodexQuota> {
     return this.usage.read(this.seams.credentials, {
       ...options,
       ttlMs: this.guard.quotaTtlMs(),
     })
+  }
+
+  /**
+   * Fill the shared quota cache as early as possible, so the first composer
+   * ring paints without waiting for an upstream round trip. Signed-out hosts
+   * do not commit the prefetch (see QuotaReader); guard-enabled hosts keep
+   * their refresh generation, and all TTL/single-flight/cooldown rules hold.
+   */
+  private warmQuota(): void {
+    if (this.seams.credentials === undefined) return
+    if (this.guard.getConfig().enabled) {
+      void this.guard.refreshNow()
+      return
+    }
+    void this.readQuota({ prefetch: true }).catch(() => {})
   }
 
   @Remote

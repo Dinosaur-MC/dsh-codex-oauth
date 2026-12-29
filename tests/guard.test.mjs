@@ -537,3 +537,133 @@ test('a snapshot whose reset time already passed re-checks within a bounded dela
     guard.dispose()
   }
 })
+
+test('weekly exhaustion waits for the weekly reset even when the 5-hour window resets first', async (t) => {
+  const start = 2_600_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const fiveHourReset = start + 3_600_000
+  const weeklyReset = start + 3 * 24 * 3_600_000
+  let quotaValue = quota(4, 0, fiveHourReset, weeklyReset)
+  let reads = 0
+  const guard = new QuotaGuard(async () => { reads += 1; return quotaValue }, {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    let view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['fiveHour', 'sevenDay'])
+    assert.equal(view.resumeAt, weeklyReset)
+    let released = false
+    const pending = guard.wrap({ provider: 'openai-codex' }, () => streamText('weekly reset resumed'))
+      [Symbol.asyncIterator]().next().then((result) => { released = true; return result })
+    await flush()
+    // The 5-hour window resets and the refreshed quota shows it healthy while
+    // the weekly window is still exhausted. The gate must stay closed.
+    quotaValue = quota(100, 0, fiveHourReset + 5 * 3_600_000, weeklyReset)
+    t.mock.timers.tick(3_600_500)
+    await flush()
+    await flush()
+    assert.equal(released, false)
+    assert.ok(reads >= 2)
+    view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['sevenDay'])
+    assert.equal(view.resumeAt, weeklyReset)
+    assert.equal(view.waiting, 1)
+    // Another 5-hour window passing still does not open the gate.
+    quotaValue = quota(100, 0, fiveHourReset + 10 * 3_600_000, weeklyReset)
+    t.mock.timers.tick(5 * 3_600_000)
+    await flush()
+    await flush()
+    assert.equal(released, false)
+    assert.equal(guard.view().paused, true)
+    // Once the weekly quota recovers, the queued request resumes.
+    quotaValue = quota(100, 100, weeklyReset, weeklyReset + 7 * 24 * 3_600_000)
+    await guard.refreshNow()
+    const result = await pending
+    assert.equal(result.value.text, 'weekly reset resumed')
+    assert.equal(guard.view().paused, false)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('an exhausted weekly window holds Codex even with a healthy 5-hour window', async (t) => {
+  const start = 2_700_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const weeklyReset = start + 48 * 3_600_000
+  const guard = new QuotaGuard(async () => quota(100, 0, start + 3_600_000, weeklyReset), {
+    enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
+  })
+  try {
+    await guard.refreshNow()
+    const view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['sevenDay'])
+    assert.equal(view.resumeAt, weeklyReset)
+    let nextCalls = 0
+    guard.wrap({ provider: 'openai-codex' }, () => {
+      nextCalls += 1
+      return streamText('should wait')
+    })
+    await flush()
+    assert.equal(nextCalls, 0)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a later quota-error reset extends an active window pause', async (t) => {
+  const start = 2_800_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const fiveHourReset = start + 3_600_000
+  const weeklyReset = start + 72 * 3_600_000
+  let quotaValue = quota(4, 80, fiveHourReset, start + 96 * 3_600_000)
+  const guard = new QuotaGuard(async () => quotaValue, {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, true)
+    assert.deepEqual(guard.view().reasons, ['fiveHour'])
+    assert.equal(guard.view().resumeAt, fiveHourReset)
+    let released = false
+    const pending = guard.wrap({ provider: 'openai-codex' }, () => streamText('weekly error resumed'))
+      [Symbol.asyncIterator]().next().then((result) => { released = true; return result })
+    await flush()
+    // The server names the weekly reset (2880 min), even though the cached
+    // quota snapshot still only reflects the shorter 5-hour pause.
+    guard.noteFailure({
+      code: 'PI_AI_ERROR', status: 429,
+      message: 'You have hit your ChatGPT usage limit (plus plan). Try again in ~2880 min.',
+    })
+    let view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['fiveHour', 'quotaError'])
+    assert.equal(view.resumeAt, start + 2880 * 60_000 + 5_000)
+    // The 5-hour reset alone must not release the queued request.
+    quotaValue = quota(100, 80, fiveHourReset + 5 * 3_600_000, start + 96 * 3_600_000)
+    t.mock.timers.tick(3_600_500)
+    await flush()
+    await flush()
+    assert.equal(released, false)
+    view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['quotaError'])
+    assert.equal(view.resumeAt, start + 2880 * 60_000 + 5_000)
+    // Once the weekly limit is known to be exhausted, recovery waits for it.
+    quotaValue = quota(100, 0, fiveHourReset + 10 * 3_600_000, weeklyReset)
+    await guard.refreshNow()
+    view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['sevenDay'])
+    assert.equal(view.resumeAt, weeklyReset)
+    quotaValue = quota(100, 100, weeklyReset, weeklyReset + 7 * 24 * 3_600_000)
+    await guard.refreshNow()
+    assert.equal((await pending).value.text, 'weekly error resumed')
+    assert.equal(guard.view().paused, false)
+  } finally {
+    guard.dispose()
+  }
+})

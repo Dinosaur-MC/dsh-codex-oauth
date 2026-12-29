@@ -113,6 +113,28 @@ records for DSH 0.2/0.3 and do not describe this build.
   thresholds, idle periods beyond the activity window and a disabled guard keep
   the five-minute TTL; manual gates and exhaustion/failure cooldowns are
   unchanged.
+- Made the composer ring follow the live model directory: a fresh session
+  normally has `modelSelection.next === null` (its effective model is the
+  catalog default held by the official model picker's `modelDirectories`
+  service), and an in-flight provider switch is optimistic in that directory
+  before the session projection echoes it. The ring now reads
+  `modelDirectories.directoryFor(sessionId).store` (falling back to the
+  `modelSelection` projection when that optional service is missing), so a
+  Codex default shows the ring on a fresh session and switching to Codex shows
+  it immediately. The host also warms the shared quota snapshot once when
+  credentials become ready and after a completed sign-in; a signed-out warm-up
+  is not committed, so it cannot create a failure cooldown before sign-in.
+  `scripts/stage-verify.mjs` gained `--default-model <provider>/<model>` and
+  scopes the settings nav lookup to the open dialog (the composer ring's
+  accessible name also mentions Codex sign-in).
+- Verified weekly-limit auto-resume ordering: the guard computes the resume
+  point as the latest reset among all triggered windows, so an exhausted
+  7-day window keeps Codex requests paused across an earlier 5-hour reset
+  (including at 0% thresholds). A quota-exhaustion error naming a later retry
+  point now extends an already-active window pause instead of being dropped.
+  Regression tests cover both windows exhausted with the 5-hour reset first,
+  an exhausted weekly window beside a healthy 5-hour window, and a later
+  quota-error reset extending an active pause.
 - Review follow-ups on `ee8c42d`: settings and conversation-banner status
   replies use a monotonic request sequence; a stale non-ready status reply
   cannot overwrite a newer ready quota; a forced client refresh during a
@@ -127,7 +149,7 @@ records for DSH 0.2/0.3 and do not describe this build.
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **125/125 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **132/132 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference, style-refresh and optional quota-color
   tests, the quota auto-resume gate's threshold/error/gate/persistence/UI
@@ -141,7 +163,9 @@ records for DSH 0.2/0.3 and do not describe this build.
   the shared UI store, and the post-review regression tests for stale status
   ordering, guard poll/save races, failed-save revert, queued forced refresh,
   invalid threshold blur reset, refresh generations, passed-reset retries,
-  invalidate without commit and invalid TTL fallback).
+  invalidate without commit and invalid TTL fallback, the model-directory
+  default/optimistic ring tests, the startup/sign-in quota warm-up tests, and
+  the weekly-limit resume-ordering tests).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
@@ -153,7 +177,9 @@ records for DSH 0.2/0.3 and do not describe this build.
   real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
   registration, the Codex sign-in nav entry and signed-out card with
   auto-resume controls, and the quota button beside the model picker after
-  explicitly selecting an `openai-codex` model option). Run again on 2026-12-29
+  explicitly selecting an `openai-codex` model option). A second isolated run
+  with `--default-model openai-codex/gpt-5.6-luna` passed **40/40**, adding the
+  fresh-session Codex-default ring check without any model selection. Run again on 2026-12-29
   after the cache-first UI, unified settings cards and `cachedQuota` checks,
   with a fresh, non-existent source DSH_HOME, the built-in `--source empty`
   profile, and a spaced TEMP directory.
@@ -166,6 +192,8 @@ records for DSH 0.2/0.3 and do not describe this build.
     --screenshot assets/screenshot-settings.png --timeout 120000
   ```
 
+  Add `--default-model openai-codex/gpt-5.6-luna` to override the staging
+  profile's `agent-default-model` and run the fresh-session default-ring check.
   It first installs the packed `0.2.0-quota.0` tarball into a fresh staging
   profile. The OAuth probe stops at the relayed authorize URL / device-code
   prompt and cancels; no token exchange or network request to ChatGPT is made.

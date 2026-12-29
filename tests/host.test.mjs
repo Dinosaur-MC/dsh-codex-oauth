@@ -143,6 +143,9 @@ async function harness(options = {}) {
   const settings = options.settings === false
     ? null
     : new FakeSettings(ctx, options.providers ?? { 'openai-codex': {} }, options.sections)
+  if (options.records !== undefined && credentials !== null) {
+    for (const [key, value] of Object.entries(options.records)) credentials.records.set(key, value)
+  }
   const instance = new CodexAuthService(ctx)
   // The nested injects run on their own fibers; one turn is enough for the
   // services provided above to reach them.
@@ -231,6 +234,9 @@ test('cachedQuota exposes the shared snapshot without starting a request', async
   await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
   const { ctx, service, credentials } = await harness()
   t.after(() => ctx.fiber.dispose())
+  // The signed-out startup prefetch must not commit a cached signed-out result
+  // (or its failure cooldown) before a grant exists.
+  await new Promise((resolve) => setTimeout(resolve, 10))
   assert.equal(await service.cachedQuota(), null)
   credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({
@@ -240,6 +246,54 @@ test('cachedQuota exposes the shared snapshot without starting a request', async
   assert.equal(quota.state, 'ready')
   assert.deepEqual(await service.cachedQuota(), quota)
   assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('credentials ready at startup warm the shared quota cache before any UI read', async (t) => {
+  await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1
+    return Response.json({
+      rate_limit: {
+        primary_window: { used_percent: 10, limit_window_seconds: 18000, reset_at: Math.floor(Date.now() / 1000) + 3600 },
+      },
+    })
+  })
+  const { ctx, service } = await harness({
+    records: { [KEY]: { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } } },
+  })
+  t.after(() => ctx.fiber.dispose())
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if ((await service.cachedQuota())?.state === 'ready') break
+  }
+  assert.equal((await service.cachedQuota())?.state, 'ready')
+  assert.equal((await service.status()).quota?.state, 'ready')
+  assert.equal(calls, 1)
+})
+
+test('a completed sign-in warms quota while auto-resume is disabled', async (t) => {
+  await writeFile(join(testHome, 'codex-oauth-guard.json'), JSON.stringify({ enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0 }))
+  const { ctx, service, authorization, credentials } = await harness()
+  t.after(() => ctx.fiber.dispose())
+  let calls = 0
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1
+    return Response.json({
+      rate_limit: {
+        primary_window: { used_percent: 10, limit_window_seconds: 18000, reset_at: Math.floor(Date.now() / 1000) + 3600 },
+      },
+    })
+  })
+  await service.signIn()
+  credentials.records.set(KEY, { kind: 'grant', payload: { type: 'oauth', access: 'test-only' } })
+  authorization.settle('authorized')
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    if ((await service.cachedQuota())?.state === 'ready') break
+  }
+  assert.equal((await service.cachedQuota())?.state, 'ready')
+  assert.equal(calls, 1)
 })
 
 test('an active Codex agent near a threshold shortens the shared quota TTL', async (t) => {

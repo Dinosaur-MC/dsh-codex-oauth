@@ -53,7 +53,7 @@ import { GuardBanner } from './GuardBanner.tsx'
 import { createQuotaStore } from './quotaStore.ts'
 import { CardErrorBoundary } from './ErrorBoundary.tsx'
 import { NS, bindMessages, en, zh } from './locales.ts'
-import type { ClientContext } from './types.ts'
+import type { ClientContext, ModelDirectoriesService } from './types.ts'
 
 /** This plugin's own name. Also the prefix of every line this file logs. */
 export const name = 'codex-oauth'
@@ -99,6 +99,10 @@ export function apply(ctx: ClientContext): void {
   const t = bindMessages(lookup)
   const remoteName = `remote:${NAMESPACE}`
   const getApi = () => ctx.get(remoteName) as CodexApi | undefined
+  // The official model picker owns the per-session directory (catalog default
+  // plus optimistic selection). Resolve it lazily so a host without it keeps
+  // the projection fallback instead of losing the toolbar.
+  const getModelDirectories = () => ctx.get('modelDirectories') as ModelDirectoriesService | undefined
   // Automatic reads use the host's shared snapshot; the explicit buttons
   // (test connection, refresh quota) ask for a forced read, which the host
   // rate-limits. Older hosts without refreshQuota fall back to quota.
@@ -162,7 +166,9 @@ export function apply(ctx: ClientContext): void {
   ctx.inject([remoteName], (scoped) => {
     scoped.slots.inject(TOOLBAR, () => scoped.slots.register({
       name: TOOLBAR, id: 'codex-quota', order: 90, locale: NS, label: () => t('quota'),
-    }, (props: ComposerProps) => createElement(CodexQuotaButton, { ...props, store, t })))
+    }, (props: ComposerProps) => createElement(CodexQuotaButton, {
+      ...props, store, t, getModelDirectories,
+    })))
     scoped.slots.inject(DOCK, () => scoped.slots.register({
       name: DOCK, id: 'codex-oauth-resume', order: 30, locale: NS, label: () => t('guardTitle'),
     }, () => createElement(GuardBanner, { getApi, t, store })))

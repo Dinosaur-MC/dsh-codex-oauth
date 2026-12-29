@@ -136,13 +136,13 @@ async function loadFace() {
  * @param api - what the card's Remote calls should answer, or undefined.
  * @returns the settings and composer slot entries.
  */
-async function mountSlots(api) {
+async function mountSlots(api, services = {}) {
   const face = await loadFace()
   const slots = []
   const ctx = {
     effect(callback) { callback() },
     inject(keys, callback) { if (keys[0] === 'remote:codexAuth') callback(ctx) },
-    get(service) { return service === 'remote:codexAuth' ? api : undefined },
+    get(service) { return service === 'remote:codexAuth' ? api : services[service] },
     locale: { register: () => () => {}, bind: () => (key) => key },
     slots: {
       inject(_slot, register) { register() },
@@ -238,8 +238,8 @@ function apiReturning(value) {
   }
 }
 
-async function quotaSlot(quota) {
-  const slots = await mountSlots({ quota })
+async function quotaSlot(quota, services) {
+  const slots = await mountSlots({ quota }, services)
   const entry = slots.find(({ options }) => options.name === 'conversation.input.right')
   assert.equal(entry.options.id, 'codex-quota')
   const Portal = ({ children }) => children
@@ -262,6 +262,75 @@ test('reloading replaces stale settings styles without adding duplicate tags', a
   await loadFace()
   assert.equal(document.head.querySelectorAll(selector).length, 1)
   assert.equal(tag.textContent, current)
+})
+
+/** A stand-in for the official model picker's per-session directory store. */
+function modelDirectory(initial) {
+  let snapshot = { current: null, pending: null, status: 'ready', ...initial }
+  const listeners = new Set()
+  return {
+    store: {
+      getSnapshot: () => snapshot,
+      subscribe(listener) {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    },
+    set(patch) {
+      snapshot = { ...snapshot, ...patch }
+      for (const listener of [...listeners]) listener()
+    },
+  }
+}
+
+test('a fresh session uses the directory default and an optimistic switch shows the ring at once', async () => {
+  let count = 0
+  const directory = modelDirectory({ current: null, status: 'loading' })
+  const slot = await quotaSlot(async () => {
+    count += 1
+    return { ok: true, value: { state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'primary', remaining: 64, durationSeconds: 18000, resetsAt: null },
+    ] } }
+  }, { modelDirectories: { directoryFor(id) { assert.equal(id, 'one'); return directory } } })
+  // A brand-new blank session has modelSelection.next === null; the picker
+  // gets its effective model from the catalog default in the directory.
+  directory.set({ status: 'ready', current: { provider: 'openai-codex', model: 'gpt-5' } })
+  const fresh = await render(slot(null))
+  assert.match(fresh.text(), /64%/)
+  assert.equal(count, 1)
+  await fresh.update(null)
+  // Another provider hides the ring and makes no quota request.
+  directory.set({ current: { provider: 'openai', model: 'one' }, pending: null, status: 'ready' })
+  const other = await render(slot(null))
+  assert.equal(other.html(), '')
+  assert.equal(count, 1)
+  // The picker records the in-flight switch optimistically before the session
+  // projection echoes it, so the ring must appear without waiting for that.
+  await act(async () => {
+    directory.set({ status: 'selecting', pending: { provider: 'openai-codex', model: 'gpt-5' } })
+  })
+  await act(async () => { await Promise.resolve() })
+  await act(async () => { await Promise.resolve() })
+  assert.match(other.text(), /64%/)
+  // Switching away is likewise immediate once the optimistic pick changes.
+  await act(async () => {
+    directory.set({ status: 'selecting', pending: { provider: 'openai', model: 'one' } })
+  })
+  assert.equal(other.html(), '')
+  await other.update(null)
+})
+
+test('the projection remains the fallback while the model catalog is loading', async () => {
+  const directory = modelDirectory({ current: null, pending: null, status: 'loading' })
+  const slot = await quotaSlot(async () => ({ ok: true, value: {
+    state: 'ready', checkedAt: Date.now(), windows: [
+      { kind: 'primary', remaining: 55, durationSeconds: 18000, resetsAt: null },
+    ],
+  } }), { modelDirectories: { directoryFor: () => directory } })
+  const view = await render(slot('openai-codex'))
+  assert.match(view.text(), /55%/)
+  await view.update(slot('openai'))
+  assert.equal(view.html(), '')
 })
 
 test('quota follows the next provider, shows both windows and refreshes on demand', async () => {

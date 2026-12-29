@@ -15,6 +15,11 @@ export interface QuotaReadOptions {
     readonly force?: boolean;
     /** Effective cache TTL for this read; defaults to QUOTA_TTL_MS. */
     readonly ttlMs?: number | undefined;
+    /**
+     * Warm the source before a view needs it. A signed-out result is returned
+     * without being committed, so it cannot start a cooldown before sign-in.
+     */
+    readonly prefetch?: boolean;
 }
 /** Project the standard Codex limits, not code reviews or model-specific extras. */
 export declare function parseQuota(data: unknown, checkedAt: number): CodexQuota;

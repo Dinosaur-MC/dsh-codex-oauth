@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FC, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FC, type ReactNode } from 'react'
 import type { QuotaWindow } from '../wire.ts'
 import type { MessageKey } from './locales.ts'
 import { useQuota, type QuotaStore } from './quotaStore.ts'
+import type { ModelDirectoriesService, ModelDirectoryStore } from './types.ts'
 import styles from './CodexQuotaButton.module.css'
 
 type Translate = (key: MessageKey) => string
@@ -12,6 +13,8 @@ export interface ComposerProps {
   sessionId: string
   useProjection?: (key: 'modelSelection', select: (value?: Selection) => boolean) => boolean
   useDocumentPortal?: () => Portal
+  /** Resolved lazily: the official picker owns this service, and older hosts lack it. */
+  getModelDirectories?: () => ModelDirectoriesService | undefined
 }
 
 interface Props {
@@ -19,9 +22,39 @@ interface Props {
   t: Translate
 }
 
-/** `next` accounts for a change that has not yet produced a model request. */
-export function CodexQuotaButton({ sessionId, useProjection, useDocumentPortal, ...props }: ComposerProps & Props) {
-  const codex = useProjection?.('modelSelection', (value) => value?.next?.provider === 'openai-codex')
+/**
+ * Resolve the host's live model directory store for one session. The picker
+ * plugin may not have resolved a brand-new session yet; that must fall back to
+ * the projection rather than blank the slot.
+ */
+function directoryStore(
+  getModelDirectories: (() => ModelDirectoriesService | undefined) | undefined,
+  sessionId: string,
+): ModelDirectoryStore | undefined {
+  if (getModelDirectories === undefined) return undefined
+  try {
+    return getModelDirectories()?.directoryFor(sessionId)?.store
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * `next` accounts for a change that has not yet produced a model request, but
+ * a fresh session has no `next` at all: the picker's effective model is the
+ * catalog default, and an in-flight switch is optimistic in the directory.
+ * Read the picker's directory first and keep the projection as the fallback.
+ */
+export function CodexQuotaButton({ sessionId, useProjection, useDocumentPortal, getModelDirectories, ...props }: ComposerProps & Props) {
+  const projected = useProjection?.('modelSelection', (value) => value?.next?.provider === 'openai-codex') ?? false
+  const store = directoryStore(getModelDirectories, sessionId)
+  const subscribe = useCallback((listener: () => void) => store?.subscribe(listener) ?? (() => {}), [store])
+  const read = useCallback(() => store?.getSnapshot(), [store])
+  const selection = useSyncExternalStore(subscribe, read, read)
+  const chosen = selection?.pending ?? selection?.current ?? null
+  // While the catalog is still loading the directory has no current model yet;
+  // follow the projection until it does.
+  const codex = chosen !== null ? chosen.provider === 'openai-codex' : projected
   const DocumentPortal = useDocumentPortal?.()
   return codex && DocumentPortal ? <Quota key={sessionId} {...props} Portal={DocumentPortal} /> : null
 }

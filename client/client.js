@@ -346,9 +346,33 @@ window.__ModuleLoader__.load({
 		};
 		//#endregion
 		//#region src/client/CodexQuotaButton.tsx
-		/** `next` accounts for a change that has not yet produced a model request. */
-		function CodexQuotaButton({ sessionId, useProjection, useDocumentPortal, ...props }) {
-			const codex = useProjection?.("modelSelection", (value) => value?.next?.provider === "openai-codex");
+		/**
+		* Resolve the host's live model directory store for one session. The picker
+		* plugin may not have resolved a brand-new session yet; that must fall back to
+		* the projection rather than blank the slot.
+		*/
+		function directoryStore(getModelDirectories, sessionId) {
+			if (getModelDirectories === void 0) return void 0;
+			try {
+				return getModelDirectories()?.directoryFor(sessionId)?.store;
+			} catch {
+				return;
+			}
+		}
+		/**
+		* `next` accounts for a change that has not yet produced a model request, but
+		* a fresh session has no `next` at all: the picker's effective model is the
+		* catalog default, and an in-flight switch is optimistic in the directory.
+		* Read the picker's directory first and keep the projection as the fallback.
+		*/
+		function CodexQuotaButton({ sessionId, useProjection, useDocumentPortal, getModelDirectories, ...props }) {
+			const projected = useProjection?.("modelSelection", (value) => value?.next?.provider === "openai-codex") ?? false;
+			const store = directoryStore(getModelDirectories, sessionId);
+			const subscribe = (0, react.useCallback)((listener) => store?.subscribe(listener) ?? (() => {}), [store]);
+			const read = (0, react.useCallback)(() => store?.getSnapshot(), [store]);
+			const selection = (0, react.useSyncExternalStore)(subscribe, read, read);
+			const chosen = selection?.pending ?? selection?.current ?? null;
+			const codex = chosen !== null ? chosen.provider === "openai-codex" : projected;
 			const DocumentPortal = useDocumentPortal?.();
 			return codex && DocumentPortal ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Quota, {
 				...props,
@@ -1864,6 +1888,7 @@ window.__ModuleLoader__.load({
 			const t = bindMessages(lookup);
 			const remoteName = `remote:${NAMESPACE}`;
 			const getApi = () => ctx.get(remoteName);
+			const getModelDirectories = () => ctx.get("modelDirectories");
 			const store = createQuotaStore(async () => {
 				const api = getApi();
 				return api ? unwrap(await api.quota()) : { state: "unavailable" };
@@ -1919,7 +1944,8 @@ window.__ModuleLoader__.load({
 				}, (props) => (0, react.createElement)(CodexQuotaButton, {
 					...props,
 					store,
-					t
+					t,
+					getModelDirectories
 				})));
 				scoped.slots.inject(DOCK, () => scoped.slots.register({
 					name: DOCK,

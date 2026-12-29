@@ -81,6 +81,13 @@ export declare class CodexAuthService extends TypertRemoteService {
      * @returns the latest snapshot.
      */
     private readQuota;
+    /**
+     * Fill the shared quota cache as early as possible, so the first composer
+     * ring paints without waiting for an upstream round trip. Signed-out hosts
+     * do not commit the prefetch (see QuotaReader); guard-enabled hosts keep
+     * their refresh generation, and all TTL/single-flight/cooldown rules hold.
+     */
+    private warmQuota;
     quota(): Promise<CodexQuota>;
     /**
      * The shared host snapshot, or null when no quota read has completed yet.

@@ -37,6 +37,9 @@
  *   --source <name>    profile whose patch layer is mirrored, or built-in `empty`
  *                      for a fresh isolated profile. Default: desktop.
  *   --name <name>      staging profile name. Default: codex-staging.
+ *   --default-model <provider>/<model>
+ *                      override the staging profile's default model, so the
+ *                      browser lane can check a fresh session's default ring.
  *   --keep             leave the staging profile in place for inspection.
  *   --startup-only     check boot and read-only RPCs without starting OAuth.
  *   --browser          also drive the real settings page in Chromium.
@@ -65,7 +68,7 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index]
     const value = argv[index + 1]
-    if (flag === '--startup-only') { options.startupOnly = true } else if (flag === '--dsh') { options.dsh = value; index += 1 } else if (flag === '--source') { options.source = value; index += 1 } else if (flag === '--name') { options.name = value; index += 1 } else if (flag === '--timeout') { options.timeout = Number(value); index += 1 } else if (flag === '--browser') { options.browser = true } else if (flag === '--screenshot') { options.screenshot = value; index += 1 } else if (flag === '--keep') { options.keep = true } else if (flag === '--help' || flag === '-h') { options.help = true } else throw new Error(`unknown argument ${JSON.stringify(flag)}`)
+    if (flag === '--startup-only') { options.startupOnly = true } else if (flag === '--dsh') { options.dsh = value; index += 1 } else if (flag === '--source') { options.source = value; index += 1 } else if (flag === '--name') { options.name = value; index += 1 } else if (flag === '--timeout') { options.timeout = Number(value); index += 1 } else if (flag === '--browser') { options.browser = true } else if (flag === '--screenshot') { options.screenshot = value; index += 1 } else if (flag === '--default-model') { options.defaultModel = value; index += 1 } else if (flag === '--keep') { options.keep = true } else if (flag === '--help' || flag === '-h') { options.help = true } else throw new Error(`unknown argument ${JSON.stringify(flag)}`)
   }
   options.dsh ??= process.env.DSH_BIN
   return options
@@ -263,7 +266,7 @@ async function signInProbe(url, cookie, check) {
  * @param check - the assertion recorder.
  * @param screenshotPath - where to write the card image, if anywhere.
  */
-async function browserProbe(url, check, screenshotPath) {
+async function browserProbe(url, check, screenshotPath, defaultModel) {
   let chromium
   try {
     ({ chromium } = await import('playwright'))
@@ -361,8 +364,11 @@ async function browserProbe(url, check, screenshotPath) {
 
     // The nav label follows the UI language, so both spellings are accepted.
     // Current settings rows expose the label on a child span, so fall back to text.
-    let tab = page.getByRole('button', { name: /Codex sign-in|Codex 登录/, exact: true })
-    if (await tab.count() === 0) tab = page.getByText(/^(Codex sign-in|Codex 登录)$/)
+    // Scope to the open settings dialog: the composer quota ring's accessible
+    // name also mentions Codex sign-in and would otherwise match (and be covered).
+    const settings = page.locator('[role="dialog"]')
+    let tab = settings.getByRole('button', { name: /Codex sign-in|Codex 登录/, exact: true })
+    if (await tab.count() === 0) tab = settings.getByText(/^(Codex sign-in|Codex 登录)$/)
     await tab.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
     check('the section appears in the settings nav', await tab.count() > 0, 'no Codex entry in the sidebar')
     if (await tab.count() > 0) {
@@ -394,20 +400,35 @@ async function browserProbe(url, check, screenshotPath) {
     // selector and assert that choosing an openai-codex model mounts it.
     await page.keyboard.press('Escape').catch(() => {})
     await page.waitForTimeout(700)
-    const modelButton = page.getByRole('button', { name: /请选择模型|选择模型|Select model/i }).first()
-    await modelButton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+    if (defaultModel?.startsWith('openai-codex/')) {
+      const initialQuota = page.getByRole('button', { name: /Codex.*(额度|quota)/i })
+      initialQuota.first().waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
+      check(
+        'a fresh session with a Codex default shows the quota ring without a selection',
+        await initialQuota.count() > 0,
+        'no Codex quota control on a fresh session with a Codex catalog default',
+      )
+    }
     let selectedCodex = false
-    if (await modelButton.count() > 0) {
-      await modelButton.click({ force: true }).catch(() => {})
-      await page.waitForTimeout(800)
-      // 0.4 renders each model option with a span carrying its provider id, so
-      // target openai-codex explicitly rather than taking whatever is first.
-      const codexModel = page.locator('[role="menuitemradio"]:has([data-provider-id="openai-codex"])').first()
-      await codexModel.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
-      if (await codexModel.count() > 0) {
-        await codexModel.click({ force: true }).catch(() => {})
-        await page.waitForTimeout(2500)
-        selectedCodex = await page.locator('button[aria-haspopup="menu"]:has([data-provider-id="openai-codex"])').count() > 0
+    if (defaultModel?.startsWith('openai-codex/')) {
+      // The trigger already names the catalog default; the fresh-session check
+      // above covered the ring mount, so no menu selection is needed here.
+      selectedCodex = await page.locator('button[aria-haspopup="menu"]:has([data-provider-id="openai-codex"])').count() > 0
+    } else {
+      const modelButton = page.getByRole('button', { name: /请选择模型|选择模型|Select model/i }).first()
+      await modelButton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+      if (await modelButton.count() > 0) {
+        await modelButton.click({ force: true }).catch(() => {})
+        await page.waitForTimeout(800)
+        // 0.4 renders each model option with a span carrying its provider id, so
+        // target openai-codex explicitly rather than taking whatever is first.
+        const codexModel = page.locator('[role="menuitemradio"]:has([data-provider-id="openai-codex"])').first()
+        await codexModel.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
+        if (await codexModel.count() > 0) {
+          await codexModel.click({ force: true }).catch(() => {})
+          await page.waitForTimeout(2500)
+          selectedCodex = await page.locator('button[aria-haspopup="menu"]:has([data-provider-id="openai-codex"])').count() > 0
+        }
       }
     }
     check(
@@ -581,6 +602,15 @@ if (/^\s*-\s*id:\s*codex-oauth\s*$/m.test(sourcePatch)) {
   process.exit(2)
 }
 
+let defaultSelection
+if (options.defaultModel !== undefined) {
+  const match = /^([a-z0-9-]+)\/([A-Za-z0-9._-]+)$/.exec(options.defaultModel)
+  if (match === null) {
+    process.stderr.write('stage-verify: --default-model must be <provider>/<model>\n')
+    process.exit(2)
+  }
+  defaultSelection = { provider: match[1], model: match[2] }
+}
 // Create staging only after the source profile has been validated, so a bad
 // argument cannot leak a temporary home.
 const stageHome = await mkdtemp(join(tmpdir(), 'dsh-stage-verify-'))
@@ -606,9 +636,12 @@ try {
   }, null, 2)}\n`)
   // The route the card needs is part of the mirror too: without it the probe
   // reports `routeConfigured: false` and the sign-in would not make Codex usable.
-  const patch = sourcePatch.trimEnd().includes('id: llm-pi-ai')
+  const routePatch = sourcePatch.trimEnd().includes('id: llm-pi-ai')
     ? sourcePatch
     : `${sourcePatch.trimEnd()}\n- id: llm-pi-ai\n  name: "@deepseek-ai/dsh-llm-pi-ai"\n  config:\n    providers:\n      openai-codex: {}\n`
+  const patch = defaultSelection === undefined
+    ? routePatch
+    : `${routePatch.trimEnd()}\n- id: agent-default-model\n  config:\n    provider: ${defaultSelection.provider}\n    model: ${defaultSelection.model}\n`
   await writeFile(join(stageDir, 'cordis.patch.yml'), patch)
 
   process.stdout.write('stage-verify: installing the staging profile\n')
@@ -748,7 +781,7 @@ try {
     }
 
     if (options.browser === true || options.screenshot !== undefined) {
-      await browserProbe(url, check, options.screenshot)
+      await browserProbe(url, check, options.screenshot, options.defaultModel)
     }
   } finally {
     child.kill('SIGTERM')
