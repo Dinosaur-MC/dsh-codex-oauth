@@ -28,6 +28,8 @@ import {
 import { NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { QuotaWindows } from './CodexQuotaButton.tsx'
 import { useQuota, type QuotaStore } from './quotaStore.ts'
+import { ResetForecastCard } from './ResetForecastCard.tsx'
+import type { ResetStore } from './resetStore.ts'
 import type { MessageKey } from './locales.ts'
 import type { AttemptView, CodexStatus, GuardConfig, GuardView } from '../wire.ts'
 import styles from './CodexSignIn.module.css'
@@ -49,6 +51,7 @@ export interface CodexSignInProps {
    */
   readonly getApi: () => CodexApi | undefined
   readonly store: QuotaStore
+  readonly resetStore: ResetStore
   readonly t: (key: MessageKey) => string
 }
 
@@ -79,7 +82,7 @@ function phaseOf(status: CodexStatus | null): AttemptView['phase'] {
  * @param props - the mounted Remote namespace and the bound dictionary.
  * @returns the card.
  */
-export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElement {
+export function CodexSignIn({ getApi, t, store, resetStore }: CodexSignInProps): ReactElement {
   const [remote, setRemote] = useState<RemotePhase>('connecting')
   const [status, setStatus] = useState<CodexStatus | null>(null)
   const [flash, setFlash] = useState<Flash | null>(null)
@@ -425,6 +428,8 @@ export function CodexSignIn({ getApi, t, store }: CodexSignInProps): ReactElemen
       {ready && remote === 'ready' && status !== null && status.guard !== undefined
         ? <GuardPanel guard={status.guard} busy={busy} onSave={saveGuard} t={t} />
         : null}
+
+      <ResetForecastCard store={resetStore} t={t} />
     </div>
   )
 }

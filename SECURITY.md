@@ -4,7 +4,8 @@
 
 It runs inside the Harness host process, so it can reach whatever the host can.
 The question worth answering is what it *does* reach, and that is deliberately
-small: three Cordis services and one fixed usage endpoint.
+small: three Cordis services, one fixed usage endpoint and three public
+community reset feeds.
 
 | Service | Used for | Not used for |
 |---|---|---|
@@ -17,6 +18,28 @@ Sign-in traffic remains pi-ai's. For quota only, the host issues a GET to
 Bearer and the ChatGPT account ID when available. There are no client-supplied
 arguments, redirects, configurable destinations or API-key fallbacks. The query
 has a 10-second network timeout. No direct filesystem, environment or subprocess access.
+
+For the **Codex reset radar**, the feature is **off by default**; its persisted
+switch is `DSH_HOME/codex-oauth-reset.json` containing only an `enabled`
+boolean. While off, the host makes no requests, discards any cache and serves an
+empty disabled snapshot. When the user enables it, the host issues anonymous GET
+requests to fixed URLs: `https://tibo.cc/api/v1/status`, `https://tibo.cc/api/v1/resets?limit=40`,
+`https://codex-resets.com/api/v1/status`, `https://codex-resets.com/api/v1/resets?limit=40`,
+and `https://airesetalert.com/en/`. No credential, account id, cookie or user
+argument is sent to these endpoints. Results are cached in memory for 60 seconds
+(a forced refresh is limited to one per 15 seconds); all-source failures back
+off exponentially from 30 seconds up to 10 minutes. The AI Reset Alert HTML is
+parsed as data only with a 1 MB cap; no page script is executed. History is
+capped to 40 rows. Outbound links from source data are normalized to
+credential-free HTTPS URLs on allow-listed hosts (X/Twitter for announcements,
+and the publishing site's own domain); malformed or foreign URLs become null.
+The radar result crossing to the browser contains public reset history, public
+prediction text and source links only. The browser stores the alert toggle and a hash of the last seen
+active-prediction set in local storage (no account or usage data). The feature
+switch is host-wide and defaults off; toggling it off aborts an in-flight
+refresh and discards the cached snapshot. TIBO and
+Codex Resets are community data (TIBO wraps Codex Resets); AI Reset Alert is an
+independent community site. None is an official OpenAI source.
 
 ## Where the credential lives
 
@@ -72,7 +95,8 @@ snapshot, and every committed result is pushed to the auto-resume guard.
 **Test connection** and the quota panel's refresh button call `refreshQuota()`
 without a model request.
 The color switch stores only its on/off state in browser local storage, not
-account details or usage data.
+account details or usage data. The reset-radar alert toggle and last-seen
+forecast hash are stored locally for the same purpose.
 Display conditions are not authorization boundaries. The usage endpoint can change independently
 of OAuth, and quota failure does not block sign-in or model calls unless the optional
 auto-resume-after-quota-reset gate is enabled.

@@ -40,7 +40,7 @@ try {
   const service = ctx.get('codexAuth')
 assert.deepEqual(
   remoteMethods(service).map((m) => m.method),
-  ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
+  ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting', 'resetRadar', 'refreshResetRadar', 'setResetEnabled'],
 )
   const status = await service.status()
   assert.equal(status.attempt.phase, 'idle')

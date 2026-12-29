@@ -24,7 +24,7 @@
  *
  * @module dsh-codex-oauth/client/api
  */
-import type { AttemptView, CodexQuota, CodexStatus } from '../wire.ts'
+import type { AttemptView, CodexQuota, CodexStatus, ResetRadar } from '../wire.ts'
 
 /** The Remote namespace, which is the host Service key. */
 export const NAMESPACE = 'codexAuth'
@@ -172,6 +172,10 @@ export const CONTRIBUTION: RemoteContribution = Object.freeze({
     unary('setGuard', ['payload']),
     unary('resumeGuard'),
     unary('cancelGuardWaiting'),
+    unary('resetRadar'),
+    unary('refreshResetRadar'),
+    // `payload` is `setResetEnabled`'s parameter name on the host (a JSON string).
+    unary('setResetEnabled', ['payload']),
   ],
 })
 
@@ -188,6 +192,9 @@ export interface CodexApi {
   setGuard(payload: string): Promise<RemoteResponse<CodexStatus>>
   resumeGuard(): Promise<RemoteResponse<CodexStatus>>
   cancelGuardWaiting(): Promise<RemoteResponse<CodexStatus>>
+  resetRadar(): Promise<RemoteResponse<ResetRadar>>
+  refreshResetRadar(): Promise<RemoteResponse<ResetRadar>>
+  setResetEnabled(payload: string): Promise<RemoteResponse<ResetRadar>>
 }
 
 /**

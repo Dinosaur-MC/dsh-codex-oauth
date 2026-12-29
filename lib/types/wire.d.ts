@@ -97,3 +97,73 @@ export interface CodexStatus {
     /** Latest shared host quota snapshot at the time of this reply, or null. */
     readonly quota: CodexQuota | null;
 }
+/** Community reset sources this plugin can read. None is an official OpenAI feed. */
+export type ResetSourceId = 'tibo' | 'codex-resets' | 'airesetalert';
+/** How a public reset record was classified by its source. */
+export type ResetKind = 'regular' | 'banked' | 'other';
+/** One completed or observed public reset record. */
+export interface ResetEvent {
+    readonly id: string;
+    readonly kind: ResetKind;
+    readonly announcedAt: number;
+    readonly text: string;
+    readonly translation: string | null;
+    readonly sourceUrl: string | null;
+    readonly author: string | null;
+}
+/** A scheduled announcement, a community watch, or an independent site's forecast. */
+export type ResetPredictionKind = 'scheduled' | 'watch' | 'expected';
+/** One normalized next-reset prediction, tied to the source that published it. */
+export interface ResetPrediction {
+    readonly id: string;
+    readonly source: ResetSourceId;
+    readonly kind: ResetPredictionKind;
+    readonly announcedAt: number | null;
+    readonly scheduledFor: number | null;
+    readonly windowStart: number | null;
+    readonly windowEnd: number | null;
+    readonly endExclusive: boolean;
+    readonly expiresAt: number | null;
+    readonly confidence: string | null;
+    readonly probability: number | null;
+    readonly text: string;
+    readonly translation: string | null;
+    readonly sourceUrl: string | null;
+    readonly reason: string | null;
+}
+/** Freshness and availability of one source in the latest aggregation. */
+export interface ResetSourceView {
+    readonly id: ResetSourceId;
+    readonly name: string;
+    readonly url: string;
+    readonly ok: boolean;
+    readonly stale: boolean;
+    readonly fetchedAt: number | null;
+    readonly eventCount: number | null;
+    readonly latestAt: number | null;
+    readonly problem: string | null;
+}
+/** Descriptive interval statistics computed from the recorded history. */
+export interface ResetStats {
+    readonly total: number;
+    readonly sampleSize: number;
+    readonly avgIntervalDays: number | null;
+    readonly medianIntervalDays: number | null;
+    readonly lastResetAt: number | null;
+    readonly daysSinceLast: number | null;
+}
+/** The aggregated reset history and predictions shown by the settings card. */
+export interface ResetRadar {
+    /** The persisted feature switch. While false no source request is made. */
+    readonly enabled: boolean;
+    readonly state: 'ready' | 'unavailable';
+    readonly fetchedAt: number;
+    readonly stale: boolean;
+    readonly lastReset: ResetEvent | null;
+    readonly history: readonly ResetEvent[];
+    readonly predictions: readonly ResetPrediction[];
+    /** Stable hash of active predictions; a change can trigger a new-forecast alert. */
+    readonly forecastSignature: string;
+    readonly stats: ResetStats;
+    readonly sources: readonly ResetSourceView[];
+}

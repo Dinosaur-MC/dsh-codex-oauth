@@ -224,10 +224,32 @@ function status(overrides = {}) {
   }
 }
 
-/** A Remote stand-in answering `status()` and nothing else. */
+/** A reset-radar answer with no active prediction unless a test overrides it. */
+function resetRadar(overrides = {}) {
+  return {
+    enabled: false, state: 'ready', fetchedAt: Date.now(), stale: false, lastReset: null, history: [], predictions: [],
+    forecastSignature: '',
+    stats: { total: 0, sampleSize: 0, avgIntervalDays: null, medianIntervalDays: null, lastResetAt: null, daysSinceLast: null },
+    sources: [
+      { id: 'tibo', name: 'TIBO', url: 'https://tibo.cc/', ok: true, stale: false, fetchedAt: Date.now(), eventCount: 0, latestAt: null, problem: null },
+      { id: 'codex-resets', name: 'Codex Resets', url: 'https://codex-resets.com/', ok: true, stale: false, fetchedAt: Date.now(), eventCount: 0, latestAt: null, problem: null },
+      { id: 'airesetalert', name: 'AI Reset Alert', url: 'https://airesetalert.com/en/', ok: true, stale: false, fetchedAt: Date.now(), eventCount: 0, latestAt: null, problem: null },
+    ],
+    ...overrides,
+  }
+}
+
+/** A Remote stand-in answering `status()` and the default reset radar. */
 function apiReturning(value) {
   return {
     status: async () => ({ ok: true, value }),
+    resetRadar: async () => ({ ok: true, value: resetRadar() }),
+    refreshResetRadar: async () => ({ ok: true, value: resetRadar() }),
+    setResetEnabled: async (payload) => {
+      let enabled = false
+      try { enabled = JSON.parse(payload).enabled === true } catch { enabled = false }
+      return { ok: true, value: resetRadar({ enabled }) }
+    },
     signIn: async () => ({ ok: true, value: status().attempt }),
     answer: async () => ({ ok: true, value: status().attempt }),
     cancel: async () => ({ ok: true, value: status().attempt }),
@@ -943,7 +965,9 @@ test('a select prompt renders as choices rather than a text field', async () => 
   // Two choices, cancel, and the auto-resume save control; the switch is a button too.
   assert.equal(view.container.querySelectorAll('form').length, 0)
   assert.equal(view.container.querySelectorAll('input[type="text"], input[type="password"]').length, 0)
-  assert.equal(view.container.querySelectorAll('button[role="switch"]').length, 1)
+  // The guard switch plus the reset-radar feature switch (off by default);
+  // three login/cancel buttons and no reset-radar refresh button while off.
+  assert.equal(view.container.querySelectorAll('button[role="switch"]').length, 2)
   assert.equal(view.container.querySelectorAll('button:not([role="switch"])').length, 3)
 })
 
@@ -1086,8 +1110,13 @@ test('a card whose host interface never appears says so instead of staying blank
     })
   }
   assert.match(view.text(), /namespaceMissing/)
-  // And no sign-in control, because there is nothing behind it.
-  assert.equal(view.buttons().length, 0)
+  // And no sign-in control, because there is nothing behind it. The reset
+  // radar card stays visible with its own retry button, but the sign-in card
+  // offers no action.
+  assert.equal(view.buttons().filter((button) => button.textContent === 'signIn').length, 0)
+  const resetSection = view.container.querySelector('section[aria-label="resetTitle"]')
+  assert.notEqual(resetSection, null)
+  assert.notEqual([...resetSection.querySelectorAll('button')].find((button) => button.textContent === 'retry'), undefined)
 })
 
 test('a card whose host call throws renders the failure instead of blanking', async () => {
@@ -1172,7 +1201,7 @@ test('a cached host snapshot renders immediately without a quota refresh', async
   assert.match(card.text(), /remaining 77%/)
   assert.match(card.text(), /quotaConnected/)
   assert.doesNotMatch(card.text(), /testing/)
-  assert.equal(card.container.querySelectorAll('button[role="switch"]').length, 2)
+  assert.equal(card.container.querySelectorAll('button[role="switch"]').length, 3)
   await card.update(null)
 })
 
@@ -1443,5 +1472,261 @@ test('an invalid guard threshold resets when the field loses focus', async () =>
   })
   assert.equal(fiveHour.value, '0')
   assert.doesNotMatch(view.text(), /guardInvalid/)
+  await view.update(null)
+})
+
+/** A populated reset-radar reply for card and toast tests. */
+function populatedResetRadar(signature = 'sig-new') {
+  const now = Date.now()
+  const history = Array.from({ length: 10 }, (_, index) => ({
+    id: `event-${String(index)}`,
+    kind: index === 2 ? 'banked' : 'regular',
+    announcedAt: now - index * 86_400_000,
+    text: `Reset record ${String(index)}`,
+    translation: index === 0 ? '最新一次重置' : null,
+    sourceUrl: `https://x.com/thsottiaux/status/${String(index)}`,
+    author: 'thsottiaux',
+  }))
+  const scheduled = {
+    id: 's1', source: 'tibo', kind: 'scheduled', announcedAt: now - 3_600_000,
+    scheduledFor: now + 12 * 3_600_000, windowStart: null, windowEnd: now + 12 * 3_600_000,
+    endExclusive: false, expiresAt: null, confidence: 'low', probability: null,
+    text: 'We will reset again tomorrow', translation: '我们明天会再次重置',
+    sourceUrl: 'https://x.com/thsottiaux/status/s1', reason: null,
+  }
+  const expected = {
+    id: 's1', source: 'airesetalert', kind: 'expected', announcedAt: now - 3_500_000,
+    scheduledFor: now + 12 * 3_600_000, windowStart: null, windowEnd: null,
+    endExclusive: false, expiresAt: null, confidence: null, probability: null,
+    text: 'We will reset again tomorrow', translation: null,
+    sourceUrl: 'https://x.com/thsottiaux/status/s1', reason: null,
+  }
+  return resetRadar({
+    enabled: true,
+    fetchedAt: now,
+    lastReset: history[0],
+    history,
+    predictions: [scheduled, expected],
+    forecastSignature: signature,
+    stats: { total: 82, sampleSize: 9, avgIntervalDays: 4.6, medianIntervalDays: 2.1, lastResetAt: history[0].announcedAt, daysSinceLast: 0 },
+    sources: [
+      { id: 'tibo', name: 'TIBO', url: 'https://tibo.cc/', ok: true, stale: false, fetchedAt: now, eventCount: 10, latestAt: history[0].announcedAt, problem: null },
+      { id: 'codex-resets', name: 'Codex Resets', url: 'https://codex-resets.com/', ok: true, stale: true, fetchedAt: now, eventCount: 10, latestAt: history[0].announcedAt, problem: null },
+      { id: 'airesetalert', name: 'AI Reset Alert', url: 'https://airesetalert.com/en/', ok: false, stale: false, fetchedAt: null, eventCount: null, latestAt: null, problem: 'HTTP 503' },
+    ],
+  })
+}
+
+test('reset forecast card shows forecasts, history, sources and expands the history', async () => {
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetNotify')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetForecastSeen')
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => ({ ok: true, value: populatedResetRadar() }),
+  }
+  const view = await render(await mountCard(api))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  const text = view.text()
+  assert.match(text, /resetTitle/)
+  assert.match(text, /resetPredictionTitle/)
+  assert.match(text, /resetReferenceDeadline/)
+  assert.match(text, /我们明天会再次重置/)
+  assert.match(text, /resetKindScheduled/)
+  assert.match(text, /resetOtherForecasts/)
+  assert.match(text, /resetKindExpected/)
+  assert.match(text, /resetHistoryTitle/)
+  assert.match(text, /82 resetHistoryTotal/)
+  assert.match(text, /4.6/)
+  assert.match(text, /TIBO/)
+  assert.match(text, /AI Reset Alert/)
+  assert.match(text, /HTTP 503/)
+  assert.match(text, /resetKindRegular/)
+  assert.match(text, /resetKindBanked/)
+  // Source-state semantics: stale is warning, failure is error.
+  assert.equal(view.container.querySelectorAll('[data-state="warning"]').length, 1)
+  assert.equal(view.container.querySelectorAll('[data-state="error"]').length, 1)
+  // History is a compact table: no per-record detail text in the card.
+  assert.doesNotMatch(text, /最新一次重置/)
+  assert.doesNotMatch(text, /Reset record/)
+  const rows = () => view.container.querySelectorAll('tbody tr').length
+  assert.equal(rows(), 8)
+  const firstCells = view.container.querySelector('tbody tr').querySelectorAll('td')
+  assert.equal(firstCells.length, 3)
+  // Date only: YYYY-MM-DD, no clock time in the history table.
+  assert.match(firstCells[0].textContent.trim(), /^\d{4}-\d{2}-\d{2}$/)
+  assert.doesNotMatch(firstCells[0].textContent, /:/)
+  assert.equal(firstCells[1].textContent.trim(), 'resetKindRegular')
+  assert.equal(firstCells[2].querySelector('a').getAttribute('href'), 'https://x.com/thsottiaux/status/0')
+  const more = view.buttons().find((button) => button.textContent === 'resetShowMore')
+  assert.equal(more.getAttribute('aria-expanded'), 'false')
+  await view.click(more)
+  assert.equal(rows(), 10)
+  assert.equal(view.buttons().find((button) => button.textContent === 'resetShowLess').getAttribute('aria-expanded'), 'true')
+  await view.click(view.buttons().find((button) => button.textContent === 'resetShowLess'))
+  assert.equal(rows(), 8)
+
+  const toggle = view.container.querySelector('button[role=switch][aria-label="resetToggleTitle"]')
+  assert.equal(toggle.getAttribute('aria-checked'), 'true')
+  await view.click(toggle)
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  assert.equal(dom.window.localStorage.getItem('dsh-codex-oauth.resetNotify'), '0')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetNotify')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetForecastSeen')
+  await view.update(null)
+})
+
+test('an explicit reset refresh calls the forced host method', async () => {
+  let automatic = 0
+  let forced = 0
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => { automatic += 1; return { ok: true, value: resetRadar({ enabled: true }) } },
+    refreshResetRadar: async () => { forced += 1; return { ok: true, value: populatedResetRadar() } },
+  }
+  const view = await render(await mountCard(api))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.equal(automatic, 1)
+  await view.click(view.buttons().find((button) => button.textContent === 'resetRefresh'))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.equal(forced, 1)
+  assert.match(view.text(), /我们明天会再次重置/)
+  await view.update(null)
+})
+
+test('the reset radar is off by default and its switch persists through the host', async () => {
+  const calls = []
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => ({ ok: true, value: resetRadar() }),
+    setResetEnabled: async (payload) => {
+      calls.push(payload)
+      const enabled = JSON.parse(payload).enabled === true
+      return { ok: true, value: enabled ? populatedResetRadar('sig-enabled') : resetRadar() }
+    },
+  }
+  const view = await render(await mountCard(api))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.match(view.text(), /resetDisabledHint/)
+  assert.doesNotMatch(view.text(), /resetHistoryTitle/)
+  assert.doesNotMatch(view.text(), /resetToggleTitle/)
+  const switchFor = () => view.container.querySelector('button[role=switch][aria-label="resetEnable"]')
+  assert.equal(switchFor().getAttribute('aria-checked'), 'false')
+  await view.click(switchFor())
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.deepEqual(calls, ['{"enabled":true}'])
+  assert.equal(switchFor().getAttribute('aria-checked'), 'true')
+  assert.match(view.text(), /resetHistoryTitle/)
+  assert.match(view.text(), /resetToggleTitle/)
+  // Compact table rows still carry no history detail text.
+  assert.doesNotMatch(view.text(), /最新一次重置/)
+  assert.doesNotMatch(view.text(), /Reset record/)
+  await view.click(switchFor())
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.deepEqual(calls, ['{"enabled":true}', '{"enabled":false}'])
+  assert.equal(switchFor().getAttribute('aria-checked'), 'false')
+  assert.doesNotMatch(view.text(), /resetHistoryTitle/)
+  await view.update(null)
+})
+
+test('a failed initial reset read shows an error with a retry control and recovers', async () => {
+  let reads = 0
+  const respond = async () => {
+    reads += 1
+    if (reads === 1) throw new Error('boom')
+    return { ok: true, value: resetRadar() }
+  }
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: respond,
+    refreshResetRadar: respond,
+  }
+  const view = await render(await mountCard(api))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.match(view.text(), /resetUnavailable/)
+  assert.match(view.text(), /boom/)
+  const resetSection = view.container.querySelector('section[aria-label="resetTitle"]')
+  const retry = [...resetSection.querySelectorAll('button')].find((button) => button.textContent === 'retry')
+  assert.notEqual(retry, undefined)
+  await view.click(retry)
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.equal(reads, 2)
+  assert.doesNotMatch(view.text(), /resetUnavailable/)
+  assert.match(view.text(), /resetDisabledHint/)
+  await view.update(null)
+})
+
+test('disabling forecast alerts clears a currently visible notice', async () => {
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetNotify', '1')
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetForecastSeen', 'sig-old')
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => ({ ok: true, value: populatedResetRadar('sig-new') }),
+  }
+  // Both slot entries come from one apply(), so they share the same reset store.
+  const slots = await mountSlots(api)
+  const overlayEntry = slots.find(({ options }) => options.name === 'shell.overlay')
+  const cardEntry = slots.find(({ options }) => options.name === 'settings.section')
+  const toastView = await render(overlayEntry.component({}))
+  const cardView = await render(cardEntry.component({}))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  assert.match(toastView.text(), /resetToastPrefix/)
+  const toggle = cardView.container.querySelector('button[role=switch][aria-label="resetToggleTitle"]')
+  assert.notEqual(toggle, null)
+  await cardView.click(toggle)
+  assert.equal(toggle.getAttribute('aria-checked'), 'false')
+  assert.equal(toastView.text(), '')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetNotify')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetForecastSeen')
+  await toastView.update(null)
+  await cardView.update(null)
+})
+
+async function overlayToast(api) {
+  const slots = await mountSlots(api)
+  const entry = slots.find(({ options }) => options.name === 'shell.overlay')
+  assert.equal(entry.options.id, 'codex-oauth-reset-toast')
+  const view = await render(entry.component({}))
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  return view
+}
+
+test('the overlay toast announces a changed forecast signature after a baseline exists', async () => {
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetNotify', '1')
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetForecastSeen', 'sig-old')
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => ({ ok: true, value: populatedResetRadar('sig-new') }),
+  }
+  const view = await overlayToast(api)
+  assert.match(view.text(), /resetToastPrefix/)
+  assert.match(view.text(), /resetReferenceDeadline/)
+  assert.equal(dom.window.localStorage.getItem('dsh-codex-oauth.resetForecastSeen'), 'sig-new')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetNotify')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetForecastSeen')
+  await view.update(null)
+})
+
+test('the first radar read only sets a baseline and a disabled alert stays silent', async () => {
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetNotify', '1')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetForecastSeen')
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => ({ ok: true, value: populatedResetRadar('sig-first') }),
+  }
+  let view = await overlayToast(api)
+  assert.equal(view.text(), '')
+  assert.equal(dom.window.localStorage.getItem('dsh-codex-oauth.resetForecastSeen'), 'sig-first')
+  await view.update(null)
+
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetNotify', '0')
+  dom.window.localStorage.setItem('dsh-codex-oauth.resetForecastSeen', 'sig-old')
+  view = await overlayToast({
+    ...apiReturning(status()),
+    resetRadar: async () => ({ ok: true, value: populatedResetRadar('sig-next') }),
+  })
+  assert.equal(view.text(), '')
+  assert.equal(dom.window.localStorage.getItem('dsh-codex-oauth.resetForecastSeen'), 'sig-next')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetNotify')
+  dom.window.localStorage.removeItem('dsh-codex-oauth.resetForecastSeen')
   await view.update(null)
 })

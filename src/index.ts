@@ -28,6 +28,14 @@ export type {
   PromptOptionView,
   PromptView,
   QuotaWindow,
+  ResetEvent,
+  ResetKind,
+  ResetPrediction,
+  ResetPredictionKind,
+  ResetRadar,
+  ResetSourceId,
+  ResetSourceView,
+  ResetStats,
 } from './wire.ts'
 
 /** This plugin's own name. */

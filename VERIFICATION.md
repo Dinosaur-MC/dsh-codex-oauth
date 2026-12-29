@@ -135,6 +135,45 @@ records for DSH 0.2/0.3 and do not describe this build.
   Regression tests cover both windows exhausted with the 5-hour reset first,
   an exhausted weekly window beside a healthy 5-hour window, and a later
   quota-error reset extending an active pause.
+- Added the **Codex reset radar** and new-forecast alert: the host
+  `ResetRadarReader` concurrently reads TIBO's documented public API
+  (`/api/v1/status`, `/api/v1/resets`), Codex Resets' public API as the
+  upstream fallback, and AI Reset Alert's static English page (parsed as data,
+  no script execution). It merges TIBO's scheduled announcement, active watch
+  and AI Reset Alert's independent forecast with provenance, keeps the latest
+  40 records with translations, computes recent interval statistics, and
+  returns a stable active-prediction signature. The reader caches for 60
+  seconds, limits forced refreshes to one per 15 seconds, and backs off from
+  30 seconds to 10 minutes when every source fails. The feature is **opt-in and
+  off by default**: its host-wide switch persists in
+  `DSH_HOME/codex-oauth-reset.json` as an `enabled` boolean; while off, the host
+  makes no community request, aborts any in-flight refresh and discards the
+  cache. Turning it on starts at a fresh baseline so an existing prediction is
+  not announced immediately. The redesigned settings card shows a removable
+  header switch, the primary forecast, other sources, a compact history table
+  with only date/type/original link (no record details), source cards, and the
+  alert switch; the shell overlay renders an 8-second top banner when the
+  signature changes after the baseline. The alert toggle and seen signature
+  live in browser local storage and never include credentials.
+  Unit tests cover normalization, dedupe, expiry, source fallback, cache/force
+  limits, all-source backoff, AI page parsing and year rollover, the disabled
+  snapshot and reset-settings validation/default-off/atomic persistence; host
+  tests cover default-off (no fetch), enabling, invalid values, persistence across
+  instances and disabling; render tests cover the default-off card, the host
+  switch, compact table without detail text, history expansion, forced refresh,
+  baseline behaviour, a disabled alert switch and the overlay toast. Render tests
+  also use the built client bundle, so the committed artifact is exercised.
+  Two independent read-only subagent reviews (host/state and UI) followed; their
+  confirmed findings were fixed: malformed AI hero links are contained to that
+  source; original links require credential-free HTTPS on allow-listed hosts;
+  failed history subrequests surface as a partial source problem; history is
+  capped to 40 rows; initial RPC failures auto-retry with backoff and expose a
+  retry button; disabled snapshots preserve the local baseline and clear live
+  notices; alert disable clears a visible toast; history shows date only
+  (`YYYY-MM-DD`), enforces three cells, right-aligns the header and exposes
+  `aria-expanded`/`aria-controls`; source icons use warning/error states; host
+  setting errors are localized; English plurals and key parity are enforced by
+  type; screenshots cover default-off settings and the full enabled card.
 - Review follow-ups on `ee8c42d`: settings and conversation-banner status
   replies use a monotonic request sequence; a stale non-ready status reply
   cannot overwrite a newer ready quota; a forced client refresh during a
@@ -149,7 +188,7 @@ records for DSH 0.2/0.3 and do not describe this build.
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **132/132 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **158/158 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference, style-refresh and optional quota-color
   tests, the quota auto-resume gate's threshold/error/gate/persistence/UI
@@ -164,8 +203,13 @@ records for DSH 0.2/0.3 and do not describe this build.
   ordering, guard poll/save races, failed-save revert, queued forced refresh,
   invalid threshold blur reset, refresh generations, passed-reset retries,
   invalidate without commit and invalid TTL fallback, the model-directory
-  default/optimistic ring tests, the startup/sign-in quota warm-up tests, and
-  the weekly-limit resume-ordering tests).
+  default/optimistic ring tests, the startup/sign-in quota warm-up tests, the
+  weekly-limit resume-ordering tests, the reset-radar normalization, fallback,
+  expiry, cache/force/backoff and AI HTML parsing tests, the disabled snapshot
+  and reset-settings tests, the service aggregation/default-off/persistence and
+  write-failure tests, the malformed-URL/allowlist/negative-badge/40-row-cap/
+  history-failure regressions, the retry/baseline/notice tests, and the
+  reset-card switch/table/toast render tests).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all
@@ -173,13 +217,21 @@ records for DSH 0.2/0.3 and do not describe this build.
 - The full suite also passed with `TEMP`/`TMP` set to a directory containing
   a space, exercising the quoting fix end to end.
 - Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
-  **39 checks**: 19 staging install/host checks, 11 OAuth-probe checks, and 9
-  real-browser checks (bundle execution, `remote:codexAuth` mount, `settings.section`
-  registration, the Codex sign-in nav entry and signed-out card with
-  auto-resume controls, and the quota button beside the model picker after
-  explicitly selecting an `openai-codex` model option). A second isolated run
-  with `--default-model openai-codex/gpt-5.6-luna` passed **40/40**, adding the
-  fresh-session Codex-default ring check without any model selection. Run again on 2026-12-29
+  **45 checks** on 2026-12-30: 19 staging install/host checks, 11 OAuth-probe
+  checks, and 15 real-browser checks (bundle execution, `remote:codexAuth`
+  mount, `settings.section` registration, the Codex sign-in nav entry and
+  signed-out card with auto-resume controls, the reset radar card mounting with
+  its switch off by default, enabling it through the real host switch and seeing
+  the public source strip plus the new-forecast switch, verifying the persisted
+  `enabled=true` file in the isolated DSH_HOME, turning it off again and checking
+  that the sources/alert control disappear and `enabled=false` is persisted, and
+  the quota button beside the model picker after explicitly selecting an
+  `openai-codex` model option). A second isolated run with
+  `--default-model openai-codex/gpt-5.6-luna` passed **46/46**, adding the
+  fresh-session Codex-default ring check without any model selection. Re-verified on 2026-12-30
+  after the default-off switch, card redesign, review fixes, compact history
+  table and duplicate-badge removal, using a fresh DSH_HOME with the switch
+  toggled on and off during the browser check. Earlier run on 2026-12-29
   after the cache-first UI, unified settings cards and `cachedQuota` checks,
   with a fresh, non-existent source DSH_HOME, the built-in `--source empty`
   profile, and a spaced TEMP directory.
@@ -198,11 +250,12 @@ records for DSH 0.2/0.3 and do not describe this build.
   profile. The OAuth probe stops at the relayed authorize URL / device-code
   prompt and cancels; no token exchange or network request to ChatGPT is made.
   Add `--screenshot assets/screenshot-settings.png` to regenerate the tracked
-  image from the signed-out, credential-free staging instance; it overwrites the
-  target path (including that tracked asset) and now fails the run if the
-  settings dialog is not open; `--source empty` needs no pre-created profile
-  files, and staging is created only after the source configuration has been
-  validated.
+  default-off settings image from the signed-out, credential-free staging
+  instance, and the full enabled reset card at the sibling `-reset.png` path
+  (`assets/screenshot-settings-reset.png`); it overwrites those paths and fails
+  the run if the settings dialog is not open; `--source empty` needs no
+  pre-created profile files, and staging is created only after the source
+  configuration has been validated.
 - The 0.4 Settings UI lives under the account menu; the verifier dismisses the
   first-run onboarding dialog, opens the account menu, checks the nav and card
   (including the auto-resume controls), then targets an `openai-codex` option

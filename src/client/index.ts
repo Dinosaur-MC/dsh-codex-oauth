@@ -51,6 +51,8 @@ import { CodexQuotaButton, type ComposerProps } from './CodexQuotaButton.tsx'
 import { CodexSignIn, REQUIRED_PRIMITIVES } from './CodexSignIn.tsx'
 import { GuardBanner } from './GuardBanner.tsx'
 import { createQuotaStore } from './quotaStore.ts'
+import { createResetStore } from './resetStore.ts'
+import { ResetToast } from './ResetToast.tsx'
 import { CardErrorBoundary } from './ErrorBoundary.tsx'
 import { NS, bindMessages, en, zh } from './locales.ts'
 import type { ClientContext, ModelDirectoriesService } from './types.ts'
@@ -124,6 +126,23 @@ export function apply(ctx: ClientContext): void {
       return unwrap(await api.cachedQuota())
     },
   )
+  const resetStore = createResetStore(
+    async () => {
+      const api = getApi()
+      if (!api || typeof api.resetRadar !== 'function') throw new Error('reset radar API unavailable')
+      return unwrap(await api.resetRadar())
+    },
+    async () => {
+      const api = getApi()
+      if (!api || typeof api.refreshResetRadar !== 'function') throw new Error('reset radar API unavailable')
+      return unwrap(await api.refreshResetRadar())
+    },
+    async (enabled: boolean) => {
+      const api = getApi()
+      if (!api || typeof api.setResetEnabled !== 'function') throw new Error('reset radar API unavailable')
+      return unwrap(await api.setResetEnabled(JSON.stringify({ enabled })))
+    },
+  )
 
   ctx.effect(() => {
     let dispose: (() => Promise<void>) | undefined
@@ -157,7 +176,7 @@ export function apply(ctx: ClientContext): void {
       { labels: { title: t('failed'), retry: t('retry') } },
       // Passed as a getter, not a value: the namespace may arrive after the
       // card mounts, and the card has to be able to notice that.
-      createElement(CodexSignIn, { getApi, t, store }),
+      createElement(CodexSignIn, { getApi, t, store, resetStore }),
     ))
   })
 
@@ -172,6 +191,9 @@ export function apply(ctx: ClientContext): void {
     scoped.slots.inject(DOCK, () => scoped.slots.register({
       name: DOCK, id: 'codex-oauth-resume', order: 30, locale: NS, label: () => t('guardTitle'),
     }, () => createElement(GuardBanner, { getApi, t, store })))
+    scoped.slots.inject('shell.overlay', () => scoped.slots.register({
+      name: 'shell.overlay', id: 'codex-oauth-reset-toast', order: 40, locale: NS, label: () => t('resetToastPrefix'),
+    }, () => createElement(ResetToast, { store: resetStore, t })))
   })
 }
 

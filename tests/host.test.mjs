@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -159,11 +159,107 @@ test('the service exports exactly the Remote methods the client declares', async
   const { ctx, instance } = await harness()
   assert.deepEqual(
     remoteMethods(instance).map((marker) => marker.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting', 'resetRadar', 'refreshResetRadar', 'setResetEnabled'],
   )
   assert.equal(instance.typertRemote.serviceKey, 'codexAuth')
   assert.equal(instance.typertRemote.namespace, 'codexAuth')
   await ctx.fiber.dispose()
+})
+
+test('resetRadar aggregates community sources through the service', async (t) => {
+  const { ctx, service } = await harness()
+  let tiboStatusCalls = 0
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = String(input)
+    if (url.includes('chatgpt.com')) return Response.json({})
+    if (url.includes('tibo.cc/api/v1/status')) {
+      tiboStatusCalls += 1
+      return Response.json({ data: {
+        latest_reset: { id: 'r1', reset_type: 'regular', announced_at: '2026-12-29T00:00:00.000Z', text: 'Reset done' },
+        scheduled_reset: { id: 's1', reset_type: 'regular', text: 'We will reset tomorrow', scheduled_for: '2026-12-30T08:00:00.000Z' },
+        active_watch: null, stats: { total: 1 },
+      } })
+    }
+    if (url.includes('tibo.cc/api/v1/resets')) return Response.json({ data: [
+      { id: 'r1', reset_type: 'regular', announced_at: '2026-12-29T00:00:00.000Z', text: 'Reset done', translation: { text: '重置完成' } },
+    ] })
+    if (url.includes('codex-resets.com/api/v1/')) return Response.json({ data: [] })
+    if (url.includes('airesetalert.com')) return new Response('<html><body>not the tracker</body></html>', { status: 200 })
+    return new Response('not found', { status: 404 })
+  })
+  // Default-off: no community request is made before the user opts in.
+  const off = await service.resetRadar()
+  assert.equal(off.enabled, false)
+  assert.equal(off.state, 'unavailable')
+  assert.equal(off.forecastSignature, '')
+  assert.equal(tiboStatusCalls, 0)
+  await assert.rejects(() => service.setResetEnabled('not-json'), /重置动态设置无效/)
+  await assert.rejects(() => service.setResetEnabled(JSON.stringify({ enabled: 'yes' })), /重置动态设置无效/)
+  const first = await service.setResetEnabled(JSON.stringify({ enabled: true }))
+  assert.equal(first.enabled, true)
+  assert.equal(first.state, 'ready')
+  assert.equal(first.history.length, 1)
+  assert.equal(first.lastReset?.translation, '重置完成')
+  assert.equal(first.predictions[0]?.id, 's1')
+  assert.equal(tiboStatusCalls, 1)
+  assert.deepEqual(JSON.parse(await readFile(join(testHome, 'codex-oauth-reset.json'), 'utf8')), { enabled: true })
+  // A second automatic call is served by the host cache.
+  const second = await service.resetRadar()
+  assert.equal(second.fetchedAt, first.fetchedAt)
+  assert.equal(tiboStatusCalls, 1)
+  // The forced endpoint answers (the minimum-interval gate still protects upstream).
+  const forced = await service.refreshResetRadar()
+  assert.equal(forced.state, 'ready')
+  const disabled = await service.setResetEnabled(JSON.stringify({ enabled: false }))
+  assert.equal(disabled.enabled, false)
+  assert.deepEqual(JSON.parse(await readFile(join(testHome, 'codex-oauth-reset.json'), 'utf8')), { enabled: false })
+  const afterDisable = await service.resetRadar()
+  assert.equal(afterDisable.enabled, false)
+  assert.equal(tiboStatusCalls, 1)
+  await ctx.fiber.dispose()
+})
+
+test('reset radar settings default off and persist across service instances', async (t) => {
+  // Use a dedicated home so this test can leave the feature enabled for the
+  // second instance without affecting the shared test home.
+  const home = await mkdtemp(join(tmpdir(), 'codex-oauth-reset-home-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  t.mock.method(globalThis, 'fetch', async () => new Response('offline', { status: 503 }))
+  try {
+    const first = await harness()
+    assert.equal((await first.service.resetRadar()).enabled, false)
+    await first.ctx.fiber.dispose()
+    const settingsModule = await import('../lib/reset-settings.js')
+    settingsModule.saveResetSettings({ enabled: true }, home)
+    const second = await harness()
+    // Reads the persisted switch; no setter call is needed to observe it.
+    const snapshot = await second.service.resetRadar()
+    assert.equal(snapshot.enabled, true)
+    await second.service.setResetEnabled(JSON.stringify({ enabled: false }))
+    await second.ctx.fiber.dispose()
+    assert.deepEqual(settingsModule.loadResetSettings(home), { enabled: false })
+  } finally {
+    process.env.DSH_HOME = previous
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('a failed reset settings write leaves the switch off', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'codex-oauth-reset-blocked-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    // A directory at the settings path makes the atomic save fail.
+    await mkdir(join(home, 'codex-oauth-reset.json'))
+    const { ctx, service } = await harness()
+    await assert.rejects(() => service.setResetEnabled(JSON.stringify({ enabled: true })), /重置动态设置保存失败/)
+    assert.equal((await service.resetRadar()).enabled, false)
+    await ctx.fiber.dispose()
+  } finally {
+    process.env.DSH_HOME = previous
+    await rm(home, { recursive: true, force: true })
+  }
 })
 
 test('every Remote method survives the proxy Cordis hands a caller', async () => {

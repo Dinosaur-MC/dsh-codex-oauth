@@ -1,0 +1,44 @@
+/* Top-center banner using the host's toast tokens; pointer-events stay off so announcements never block clicks. */
+.toast {
+  position: fixed;
+  top: 40px;
+  left: 50%;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 48px));
+  padding: 12px 16px;
+  border-radius: var(--dsw-radius-lg, 12px);
+  background: var(--dsw-alias-toast-bg);
+  color: var(--dsw-alias-toast-label);
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow: var(--dsw-shadow-lv3);
+  pointer-events: none;
+  transform: translateX(-50%);
+  animation:
+    reset-toast-in 160ms ease-out,
+    reset-toast-out 1000ms ease 7s forwards;
+}
+
+.text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@keyframes reset-toast-in {
+  from { opacity: 0; transform: translate(-50%, -6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+@keyframes reset-toast-out {
+  to { opacity: 0; visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: reset-toast-out 1000ms ease 7s forwards;
+  }
+}

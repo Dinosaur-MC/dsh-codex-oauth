@@ -25,8 +25,10 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { Context } from '@deepseek-ai/cordis'
 import { FLOW_KEY, LOGIN_METHOD, grantFacts, maskAccountId } from './flow.ts'
 import { loadGuardConfig, parseGuardConfig, QuotaGuard, saveGuardConfig } from './guard.ts'
-import type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, NoticeView, PromptView } from './wire.ts'
+import type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, NoticeView, PromptView, ResetRadar } from './wire.ts'
 import { QuotaReader } from './quota.ts'
+import { disabledResetRadar, ResetRadarReader } from './reset-radar.ts'
+import { loadResetSettings, parseResetSettings, saveResetSettings, type ResetSettings } from './reset-settings.ts'
 import { RouteProbe, type SettingsLike } from './route.ts'
 
 /** The Cordis service key, which is also the Remote wire namespace. */
@@ -44,6 +46,14 @@ export type {
   PromptOptionView,
   PromptView,
   QuotaWindow,
+  ResetEvent,
+  ResetKind,
+  ResetPrediction,
+  ResetPredictionKind,
+  ResetRadar,
+  ResetSourceId,
+  ResetSourceView,
+  ResetStats,
 } from './wire.ts'
 
 /**
@@ -154,6 +164,9 @@ export class CodexAuthService extends TypertRemoteService {
   /** The memoized route read. Container semantics, for the reason above. */
   private readonly route: RouteProbe
   private readonly usage = new QuotaReader()
+  private readonly radar = new ResetRadarReader()
+  /** Persisted opt-in switch; a container for the same proxy reason as `seams`. */
+  private readonly resetSettings: { enabled: boolean } = { ...loadResetSettings() }
   private readonly guard: QuotaGuard
 
   /** The one live attempt, if any. Container semantics, for the reason above. */
@@ -193,6 +206,7 @@ export class CodexAuthService extends TypertRemoteService {
     // upstream, rather than left to time out against the device-code deadline.
     ctx.effect(() => () => {
       this.usage.invalidate()
+      this.radar.invalidate()
       this.state.attempt?.prompt?.decline()
       this.state.attempt?.finish()
       this.state.attempt = null
@@ -524,6 +538,59 @@ export class CodexAuthService extends TypertRemoteService {
   async cancelGuardWaiting(): Promise<CodexStatus> {
     this.guard.cancelWaiting()
     return this.status()
+  }
+
+  /**
+   * Aggregated community reset history and next-reset predictions. While the
+   * persisted switch is off this returns immediately without network I/O.
+   */
+  @Remote
+  async resetRadar(): Promise<ResetRadar> {
+    if (!this.resetSettings.enabled) return disabledResetRadar()
+    return this.radar.read()
+  }
+
+  /** Force a refresh of the reset radar, still bounded by its minimum interval. */
+  @Remote
+  async refreshResetRadar(): Promise<ResetRadar> {
+    if (!this.resetSettings.enabled) return disabledResetRadar()
+    return this.radar.read({ force: true })
+  }
+
+  /**
+   * Persist and apply the reset-radar switch. Disabling aborts an in-flight
+   * refresh and discards the cached snapshot, so no further community requests
+   * are made until the user turns the feature back on.
+   * @param payload - JSON with `enabled`.
+   * @returns the enabled radar (fresh when switched on) or the disabled snapshot.
+   */
+  @Remote
+  async setResetEnabled(payload: string): Promise<ResetRadar> {
+    let parsed: ResetSettings | null = null
+    try {
+      parsed = parseResetSettings(JSON.parse(typeof payload === 'string' ? payload : ''))
+    } catch {
+      parsed = null
+    }
+    if (parsed === null) throw new Error('重置动态设置无效：需要布尔开关')
+    try {
+      saveResetSettings(parsed)
+    } catch (error) {
+      console.warn('[dsh-codex-oauth] could not persist reset radar settings', error)
+      throw new Error('重置动态设置保存失败，请检查 DSH 配置目录是否可写')
+    }
+    const wasEnabled = this.resetSettings.enabled
+    this.resetSettings.enabled = parsed.enabled
+    if (!parsed.enabled) {
+      this.radar.invalidate()
+      return disabledResetRadar()
+    }
+    if (!wasEnabled) this.radar.invalidate()
+    const snapshot = await this.radar.read({ force: true })
+    // A concurrent disable may have landed while the read was in flight; do
+    // not hand back an enabled-looking snapshot against the persisted switch.
+    if (!this.resetSettings.enabled) return disabledResetRadar()
+    return snapshot
   }
 
   /** The wire view of the current attempt, defaulting to idle. */

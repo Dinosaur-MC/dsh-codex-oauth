@@ -1,7 +1,7 @@
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import type { Context } from '@deepseek-ai/cordis';
-import type { AttemptView, CodexQuota, CodexStatus } from './wire.ts';
-export type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, GuardReason, GuardView, NoticeView, PromptOptionView, PromptView, QuotaWindow, } from './wire.ts';
+import type { AttemptView, CodexQuota, CodexStatus, ResetRadar } from './wire.ts';
+export type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, GuardReason, GuardView, NoticeView, PromptOptionView, PromptView, QuotaWindow, ResetEvent, ResetKind, ResetPrediction, ResetPredictionKind, ResetRadar, ResetSourceId, ResetSourceView, ResetStats, } from './wire.ts';
 /**
  * The `codexAuth` Remote service.
  *
@@ -31,6 +31,9 @@ export declare class CodexAuthService extends TypertRemoteService {
     /** The memoized route read. Container semantics, for the reason above. */
     private readonly route;
     private readonly usage;
+    private readonly radar;
+    /** Persisted opt-in switch; a container for the same proxy reason as `seams`. */
+    private readonly resetSettings;
     private readonly guard;
     /** The one live attempt, if any. Container semantics, for the reason above. */
     private readonly state;
@@ -110,6 +113,21 @@ export declare class CodexAuthService extends TypertRemoteService {
     resumeGuard(): Promise<CodexStatus>;
     /** Cancel Codex requests currently waiting at the quota gate. */
     cancelGuardWaiting(): Promise<CodexStatus>;
+    /**
+     * Aggregated community reset history and next-reset predictions. While the
+     * persisted switch is off this returns immediately without network I/O.
+     */
+    resetRadar(): Promise<ResetRadar>;
+    /** Force a refresh of the reset radar, still bounded by its minimum interval. */
+    refreshResetRadar(): Promise<ResetRadar>;
+    /**
+     * Persist and apply the reset-radar switch. Disabling aborts an in-flight
+     * refresh and discards the cached snapshot, so no further community requests
+     * are made until the user turns the feature back on.
+     * @param payload - JSON with `enabled`.
+     * @returns the enabled radar (fresh when switched on) or the disabled snapshot.
+     */
+    setResetEnabled(payload: string): Promise<ResetRadar>;
     /** The wire view of the current attempt, defaulting to idle. */
     private attemptView;
 }

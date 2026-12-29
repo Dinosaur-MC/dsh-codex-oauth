@@ -9,6 +9,7 @@ Sign in to OpenAI Codex with your ChatGPT Plus or Pro subscription, without an A
 - **Connection test:** Check the quota endpoint in **Account menu → Settings → Codex sign-in** without sending a model request.
 - **One host quota source:** Settings, the composer ring and the auto-resume guard read one host snapshot. Concurrent reads coalesce, manual refreshes and rate-limit/failure cooldowns are enforced, and sign-out clears cached quota data.
 - **Auto-resume after quota reset:** switch on holding new Codex LLM requests at configurable 5-hour and 7-day remaining thresholds; held requests continue after the quota resets, and a conversation banner offers Cancel waiting or Resume now. At 0%, the quota-exhaustion error returned by model requests is the trigger.
+- **Reset radar and forecast alerts:** off by default; turn it on with the card switch. It aggregates public reset records and upcoming forecasts from TIBO, Codex Resets and AI Reset Alert, showing a compact history table, the next reset forecast and source freshness in settings. A new forecast pops a top-of-page banner; the first read only sets a baseline.
 
 Based on [upstream v0.1.1](https://github.com/callqh/dsh-codex-oauth/commit/3a6d3fe440f90b9de2b47fb283898d5310887d18), this fork is maintained independently by [zc1378273677-create](https://github.com/zc1378273677-create) under the original [MIT license](LICENSE). It is not endorsed by upstream, OpenAI or DeepSeek. The signed-out screenshot and earlier integration results come from upstream. See [Security](SECURITY.md) for details on quota requests.
 
@@ -39,7 +40,7 @@ In **Account menu → Settings → Models**, check for `openai-codex`. Add it on
 
 Open **Account menu → Settings → Codex sign-in**.
 
-![Codex sign-in, not signed in (including auto-resume settings)](assets/screenshot-settings.png)
+![Codex sign-in, not signed in (including auto-resume settings and the default-off Codex reset radar)](assets/screenshot-settings.png)
 
 Press the button and pick a login method: **Browser login** (default — the page
 opens in a new tab, the callback lands on `127.0.0.1:1455`) or **Device code**
@@ -68,6 +69,19 @@ In the **Auto-resume after quota reset** section of the settings page, turn on t
 At **0%**, a reported remaining quota of 0 also pauses new requests, and a quota-exhaustion error returned by a model request (for example ChatGPT usage limit) triggers an additional pause; requests continue after the estimated reset time or when the quota recovers. Any refresh that commits a new host snapshot re-evaluates the guard immediately instead of waiting for its own timer. Settings live in `~/.dsh/codex-oauth-guard.json` (or `$DSH_HOME/codex-oauth-guard.json`) and contain only the switch and thresholds, never credentials.
 
 While paused, a banner above the conversation composer shows the pause reasons, the number of waiting requests and the expected resume time. **Cancel waiting** ends the currently held requests so you can send again later; **Resume now** releases held requests immediately and keeps the gate open until quota recovers above the thresholds.
+
+### Reset radar and forecast alerts
+
+The sign-in section ends with a **Codex reset radar** card, **off by default**. The switch in its header controls the whole feature: while off, the host makes no community-source requests, schedules no poll and shows no alert. Once enabled, the host reads three public community sources and the card shows:
+
+- **Next reset forecast:** source-labelled pending announcements come first, followed by independent forecasts or community watches. Every entry keeps its source, original link, reference time or watch window, and source confidence; a forecast is never presented as an official commitment.
+- **Reset history:** a compact table with only the local date (`YYYY-MM-DD`), type (usage reset / banked reset) and a link to the original post — no clock time or per-record details. The latest 8 rows show by default and can expand to the latest 40 returned by the host. Interval statistics describe recorded history only and do not determine the next reset.
+- **Source status:** TIBO, Codex Resets and AI Reset Alert each show availability, cache staleness, visible record count and failure reason; one failed source does not hide the others.
+- **New forecast alerts:** on by default once the feature is enabled. The client reads from the host every 30 seconds (host cache 60 seconds, forced refreshes at least 15 seconds apart; all-source failures back off from 30 seconds up to 10 minutes). When the forecast signature changes after the initial baseline, an 8-second banner appears at the top of the page. Turning the feature on only sets the current baseline, and disabling alerts still advances the seen signature, so existing forecasts are not replayed.
+
+![Enabled Codex reset radar: primary forecast, other sources, compact history table, source cards and the new-forecast alert switch](assets/screenshot-settings-reset.png)
+
+Sources are [TIBO](https://tibo.cc/), [Codex Resets](https://codex-resets.com/) and [AI Reset Alert](https://airesetalert.com/en/). TIBO uses its documented read-only public API and adds Chinese translations, time assessment and forecast scoring; Codex Resets is the upstream data source used as the primary fallback; AI Reset Alert is an independent site whose static rendered hero is parsed conservatively for cross-checking, without executing page scripts. Original links are restricted to credential-free HTTPS URLs on allow-listed hosts. All three are community-curated, not official OpenAI feeds, and do not represent delivery to a personal account. The feature switch lives in `~/.dsh/codex-oauth-reset.json` (or `$DSH_HOME/codex-oauth-reset.json`) and contains only the `enabled` boolean; the alert toggle and last seen forecast signature live in browser local storage and contain no account or credential data.
 
 ## Verified
 

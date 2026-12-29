@@ -87,7 +87,10 @@ window.__ModuleLoader__.load({
 				unary("refreshQuota"),
 				unary("setGuard", ["payload"]),
 				unary("resumeGuard"),
-				unary("cancelGuardWaiting")
+				unary("cancelGuardWaiting"),
+				unary("resetRadar"),
+				unary("refreshResetRadar"),
+				unary("setResetEnabled", ["payload"])
 			]
 		});
 		/**
@@ -323,15 +326,15 @@ window.__ModuleLoader__.load({
 		}
 		//#endregion
 		//#region \0codex-css:src/client/CodexQuotaButton.module.css.mjs
-		const css$2 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2)}.QuZLvW_refresh:hover{color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger,.QuZLvW_window{--quota-color:var(--dsw-alias-label-primary)}.QuZLvW_trigger[data-tone=high],.QuZLvW_window[data-tone=high]{--quota-color:var(--dsw-alias-state-success-primary)}.QuZLvW_trigger[data-tone=medium],.QuZLvW_window[data-tone=medium]{--quota-color:var(--dsw-alias-state-warn-primary)}.QuZLvW_trigger[data-tone=low],.QuZLvW_window[data-tone=low]{--quota-color:var(--dsw-alias-state-error-primary)}.QuZLvW_window strong{color:var(--quota-color)}.QuZLvW_trigger[data-tone]>svg>circle{stroke:var(--quota-color)!important}.QuZLvW_trigger[data-tone]>span{color:var(--quota-color)!important;-webkit-text-fill-color:var(--quota-color)!important}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--quota-color);height:5px}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
-		const tagId$2 = "dsh-codex-oauth/CodexQuotaButton.module.css";
+		const css$4 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2)}.QuZLvW_refresh:hover{color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger,.QuZLvW_window{--quota-color:var(--dsw-alias-label-primary)}.QuZLvW_trigger[data-tone=high],.QuZLvW_window[data-tone=high]{--quota-color:var(--dsw-alias-state-success-primary)}.QuZLvW_trigger[data-tone=medium],.QuZLvW_window[data-tone=medium]{--quota-color:var(--dsw-alias-state-warn-primary)}.QuZLvW_trigger[data-tone=low],.QuZLvW_window[data-tone=low]{--quota-color:var(--dsw-alias-state-error-primary)}.QuZLvW_window strong{color:var(--quota-color)}.QuZLvW_trigger[data-tone]>svg>circle{stroke:var(--quota-color)!important}.QuZLvW_trigger[data-tone]>span{color:var(--quota-color)!important;-webkit-text-fill-color:var(--quota-color)!important}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--quota-color);height:5px}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
+		const tagId$4 = "dsh-codex-oauth/CodexQuotaButton.module.css";
 		if (typeof document !== "undefined") {
-			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$2) + "]");
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$4) + "]");
 			const tag = existing ?? document.createElement("style");
-			if (tag.textContent !== css$2) tag.textContent = css$2;
+			if (tag.textContent !== css$4) tag.textContent = css$4;
 			if (!existing) {
 				tag.dataset.plugin = "dsh-codex-oauth";
-				tag.dataset.pluginCss = tagId$2;
+				tag.dataset.pluginCss = tagId$4;
 				document.head.appendChild(tag);
 			}
 		}
@@ -550,16 +553,754 @@ window.__ModuleLoader__.load({
 			})] });
 		}
 		//#endregion
-		//#region \0codex-css:src/client/CodexSignIn.module.css.mjs
-		const css$1 = ".NEjy1a_root{flex-direction:column;gap:12px;width:min(100%,640px);min-width:0;display:flex}.NEjy1a_card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;min-width:0;display:flex}.NEjy1a_quotaHead strong{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:22px}.NEjy1a_status{align-items:center;gap:6px;min-width:0;display:inline-flex}.NEjy1a_headMeta{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;min-width:0;display:flex}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_card progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_settingRow{border-top:1px solid var(--dsw-alias-border-l1);justify-content:space-between;align-items:center;gap:16px;min-width:0;padding-top:12px;display:flex}.NEjy1a_settingText{gap:2px;min-width:0;display:grid}.NEjy1a_settingTitle{color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}.NEjy1a_settingRow button{flex:none}.NEjy1a_guardFields{flex-wrap:wrap;align-items:flex-start;gap:12px;display:flex}.NEjy1a_guardField{flex:140px;gap:4px;min-width:0;max-width:180px;display:grid}.NEjy1a_guardField input{width:100%}.NEjy1a_fieldLabel{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
-		const tagId$1 = "dsh-codex-oauth/CodexSignIn.module.css";
+		//#region src/client/resetStore.ts
+		/**
+		* Shared client store for the reset forecast card and the new-forecast toast.
+		* One poll feeds both surfaces. A compact hash of the active predictions is
+		* remembered locally; the first successful read only sets the baseline, so a
+		* fresh install never alerts on an already-known prediction.
+		*
+		* @module dsh-codex-oauth/client/resetStore
+		*/
+		const POLL_MS$1 = 3e4;
+		const RETRY_BASE_MS = 5e3;
+		const RETRY_MAX_MS = 6e4;
+		const NOTIFY_KEY = "dsh-codex-oauth.resetNotify";
+		const SEEN_KEY = "dsh-codex-oauth.resetForecastSeen";
+		function readNotifications() {
+			try {
+				return window.localStorage.getItem(NOTIFY_KEY) !== "0";
+			} catch {
+				return true;
+			}
+		}
+		function messageOf$1(error) {
+			return error instanceof Error && error.message !== "" ? error.message : "reset radar unavailable";
+		}
+		/**
+		* Create the shared reset store.
+		* @param read - automatic reads (the host serves these from its cache).
+		* @param readFresh - explicit refreshes (forced on the host, still rate-limited).
+		*/
+		function createResetStore(read, readFresh = read, writeEnabled = async () => {
+			throw new Error("reset radar settings unavailable");
+		}) {
+			const listeners = /* @__PURE__ */ new Set();
+			let snapshot = {
+				radar: null,
+				busy: false,
+				toggling: false,
+				error: null,
+				notifications: readNotifications(),
+				notice: null
+			};
+			let timer;
+			let inFlight = false;
+			let queuedForce = false;
+			let generation = 0;
+			let noticeSequence = 0;
+			let retryFailures = 0;
+			let seen;
+			function publish(next) {
+				snapshot = next;
+				for (const notify of [...listeners]) try {
+					notify();
+				} catch {}
+			}
+			function loadSeen() {
+				if (seen === void 0) try {
+					seen = window.localStorage.getItem(SEEN_KEY);
+				} catch {
+					seen = null;
+				}
+				return seen;
+			}
+			function storeSeen(signature) {
+				seen = signature;
+				try {
+					window.localStorage.setItem(SEEN_KEY, signature);
+				} catch {}
+			}
+			function considerForecast(radar) {
+				if (!radar.enabled) return null;
+				const signature = radar.forecastSignature;
+				const previous = loadSeen();
+				if (signature === "") {
+					if (previous !== "") storeSeen("");
+					return null;
+				}
+				if (previous === null) {
+					storeSeen(signature);
+					return null;
+				}
+				if (previous === signature) return null;
+				storeSeen(signature);
+				if (!snapshot.notifications) return null;
+				const prediction = radar.predictions[0];
+				if (prediction === void 0) return null;
+				noticeSequence += 1;
+				return {
+					sequence: noticeSequence,
+					prediction,
+					radar
+				};
+			}
+			function schedule() {
+				clearTimeout(timer);
+				timer = void 0;
+				if (!listeners.size) return;
+				if (snapshot.radar === null) {
+					const delay = snapshot.error === null ? POLL_MS$1 : Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(retryFailures, 4));
+					timer = setTimeout(() => {
+						refresh();
+					}, delay);
+					return;
+				}
+				if (snapshot.radar.enabled !== true) return;
+				timer = setTimeout(() => {
+					refresh();
+				}, POLL_MS$1);
+			}
+			async function refresh(force = false) {
+				if (!listeners.size) return;
+				if (snapshot.radar !== null && !snapshot.radar.enabled) return;
+				if (inFlight) {
+					if (force) queuedForce = true;
+					return;
+				}
+				inFlight = true;
+				const token = generation;
+				clearTimeout(timer);
+				const loading = force || snapshot.radar === null;
+				if (loading || snapshot.error !== null) publish({
+					...snapshot,
+					busy: loading,
+					error: null
+				});
+				let radar = null;
+				let error = null;
+				try {
+					radar = await (force ? readFresh() : read());
+				} catch (caught) {
+					error = messageOf$1(caught);
+				} finally {
+					inFlight = false;
+				}
+				if (!listeners.size || token !== generation) {
+					queuedForce = false;
+					return;
+				}
+				if (radar === null) {
+					queuedForce = false;
+					retryFailures = Math.min(retryFailures + 1, 5);
+					publish({
+						...snapshot,
+						busy: false,
+						error
+					});
+					schedule();
+					return;
+				}
+				retryFailures = 0;
+				let notice = null;
+				if (!radar.enabled) notice = null;
+				else if (snapshot.radar !== null && !snapshot.radar.enabled) {
+					storeSeen(radar.forecastSignature);
+					notice = null;
+				} else notice = considerForecast(radar);
+				publish({
+					...snapshot,
+					radar,
+					busy: false,
+					error: null,
+					notice: radar.enabled ? notice ?? snapshot.notice : null
+				});
+				schedule();
+				if (queuedForce) {
+					queuedForce = false;
+					refresh(true);
+				}
+			}
+			function wake() {
+				if (!listeners.size || inFlight) return;
+				if (snapshot.radar !== null && !snapshot.radar.enabled) return;
+				if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+				refresh();
+			}
+			function subscribe(notify) {
+				listeners.add(notify);
+				if (listeners.size === 1) {
+					if (typeof window !== "undefined") window.addEventListener("focus", wake);
+					if (typeof document !== "undefined") document.addEventListener("visibilitychange", wake);
+					refresh();
+				}
+				return () => {
+					listeners.delete(notify);
+					if (listeners.size === 0) {
+						if (typeof window !== "undefined") window.removeEventListener("focus", wake);
+						if (typeof document !== "undefined") document.removeEventListener("visibilitychange", wake);
+						clearTimeout(timer);
+						timer = void 0;
+					}
+				};
+			}
+			async function setEnabled(enabled) {
+				if (!listeners.size) return;
+				const token = ++generation;
+				clearTimeout(timer);
+				timer = void 0;
+				queuedForce = false;
+				publish({
+					...snapshot,
+					toggling: true,
+					error: null
+				});
+				let radar = null;
+				let error = null;
+				try {
+					radar = await writeEnabled(enabled);
+				} catch (caught) {
+					error = messageOf$1(caught);
+				}
+				if (!listeners.size || token !== generation) return;
+				if (radar === null) {
+					publish({
+						...snapshot,
+						toggling: false,
+						error
+					});
+					schedule();
+					return;
+				}
+				retryFailures = 0;
+				if (radar.enabled) storeSeen(radar.forecastSignature);
+				publish({
+					...snapshot,
+					radar,
+					busy: false,
+					toggling: false,
+					error,
+					notice: null
+				});
+				schedule();
+			}
+			function setNotifications(enabled) {
+				try {
+					window.localStorage.setItem(NOTIFY_KEY, enabled ? "1" : "0");
+				} catch {}
+				publish({
+					...snapshot,
+					notifications: enabled,
+					notice: enabled ? snapshot.notice : null
+				});
+			}
+			function dismissNotice() {
+				if (snapshot.notice === null) return;
+				publish({
+					...snapshot,
+					notice: null
+				});
+			}
+			return {
+				subscribe,
+				getSnapshot: () => snapshot,
+				refresh,
+				setEnabled,
+				setNotifications,
+				dismissNotice
+			};
+		}
+		function useReset(store) {
+			const { radar, busy, toggling, error, notifications, notice } = (0, react.useSyncExternalStore)(store.subscribe, store.getSnapshot);
+			return {
+				radar,
+				busy,
+				toggling,
+				error,
+				notifications,
+				notice,
+				refresh: () => store.refresh(true),
+				setEnabled: store.setEnabled,
+				setNotifications: store.setNotifications,
+				dismissNotice: store.dismissNotice
+			};
+		}
+		//#endregion
+		//#region src/client/resetFormat.ts
+		function pad(value) {
+			return String(value).padStart(2, "0");
+		}
+		/** Date only, in a language-neutral local format (YYYY-MM-DD). */
+		function formatDate(ms) {
+			const date = new Date(ms);
+			return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+		}
+		/** Local date and time (YYYY-MM-DD HH:mm), independent of browser locale. */
+		function formatWhen(ms) {
+			const date = new Date(ms);
+			return `${formatDate(ms)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+		}
+		function sourceLabel(id) {
+			return id === "tibo" ? "TIBO" : id === "codex-resets" ? "Codex Resets" : "AI Reset Alert";
+		}
+		function predictionBadge(kind, t) {
+			return t(kind === "scheduled" ? "resetKindScheduled" : kind === "watch" ? "resetKindWatch" : "resetKindExpected");
+		}
+		/** Localized time sentence for one prediction; never invents a time. */
+		function predictionTiming(prediction, t) {
+			if (prediction.scheduledFor !== null) return `${t(prediction.source === "airesetalert" ? "resetExpectedBefore" : "resetReferenceDeadline")} ${formatWhen(prediction.scheduledFor)}`;
+			if (prediction.windowStart !== null && prediction.windowEnd !== null && prediction.windowEnd > prediction.windowStart) return `${t("resetWindow")} ${formatWhen(prediction.windowStart)} – ${formatWhen(prediction.windowEnd)}`;
+			if (prediction.windowEnd !== null) return `${t("resetExpectedBy")} ${formatWhen(prediction.windowEnd)}`;
+			if (prediction.windowStart !== null) return `${t("resetExpectedAfter")} ${formatWhen(prediction.windowStart)}`;
+			return t("resetTimeUnknown");
+		}
+		function confidenceLabel(confidence, t) {
+			if (confidence === null) return null;
+			const normalized = confidence.toLowerCase();
+			if (normalized === "low") return t("resetConfidenceLow");
+			if (normalized === "medium") return t("resetConfidenceMedium");
+			if (normalized === "high") return t("resetConfidenceHigh");
+			return null;
+		}
+		function toastText(prediction, t) {
+			return `${t("resetToastPrefix")} · ${predictionBadge(prediction.kind, t)} · ${predictionTiming(prediction, t)}`;
+		}
+		//#endregion
+		//#region \0codex-css:src/client/ResetForecastCard.module.css.mjs
+		const css$3 = ".l2C8TW_card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:16px 18px;font-size:13px;line-height:1.5;display:grid}.l2C8TW_head{justify-content:space-between;align-items:flex-start;gap:16px;min-width:0;display:flex}.l2C8TW_heading{gap:4px;min-width:0;display:grid}.l2C8TW_titleLine{align-items:center;gap:8px;min-width:0;display:flex}.l2C8TW_titleLine strong{letter-spacing:.01em;color:var(--dsw-alias-label-primary);font-size:14px;font-weight:600;line-height:22px}.l2C8TW_mark{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));width:24px;height:24px;color:var(--dsw-alias-brand-primary);border-radius:8px;flex:none;place-items:center;font-size:16px;line-height:1;display:grid}.l2C8TW_subtitle{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.l2C8TW_head>button{flex:none;margin-top:1px}.l2C8TW_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.l2C8TW_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.l2C8TW_errorRow{justify-content:space-between;align-items:center;gap:10px;min-width:0;display:flex}.l2C8TW_errorRow>button{flex:none}.l2C8TW_error{color:var(--dsw-alias-state-error-primary);overflow-wrap:anywhere;font-size:12px;line-height:18px}.l2C8TW_empty{border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-secondary);padding:12px 14px}.l2C8TW_toolbar{border-top:1px solid var(--dsw-alias-border-l1);justify-content:space-between;align-items:center;gap:8px;min-width:0;padding-top:10px;display:flex}.l2C8TW_updated{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.l2C8TW_hero{border:1px solid var(--dsw-alias-border-l1);border-left:3px solid var(--dsw-alias-brand-primary);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2,transparent);gap:8px;min-width:0;padding:14px 16px 12px;display:grid}.l2C8TW_heroTop{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;display:flex}.l2C8TW_eyebrow{color:var(--dsw-alias-label-tertiary);letter-spacing:.08em;text-transform:uppercase;font-size:11px;font-weight:600;line-height:18px}.l2C8TW_badge{border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);white-space:nowrap;border-radius:999px;align-items:center;padding:0 8px;font-size:11px;font-weight:500;line-height:20px;display:inline-flex}.l2C8TW_badgeScheduled{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}.l2C8TW_badgeWatch{color:var(--dsw-alias-state-warn-label)}.l2C8TW_badgeExpected{color:var(--dsw-alias-label-secondary)}.l2C8TW_heroTime{letter-spacing:-.01em;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;font-size:19px;font-weight:650;line-height:1.35}.l2C8TW_quote{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;margin:0;font-size:13px;line-height:1.55}.l2C8TW_originalText{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;margin:0;font-size:12px;line-height:1.45}.l2C8TW_heroFooter{border-top:1px dashed var(--dsw-alias-border-l1);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;padding-top:6px;display:flex}.l2C8TW_predictionMeta{flex-wrap:wrap;align-items:center;gap:4px 8px;min-width:0;display:flex}.l2C8TW_sourceName{color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:600}.l2C8TW_metaText{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:18px}.l2C8TW_originalLink{color:var(--dsw-alias-brand-primary);white-space:nowrap;font-size:12px;line-height:18px;text-decoration:none}.l2C8TW_originalLink:hover{text-decoration:underline}.l2C8TW_secondary{min-width:0;display:grid}.l2C8TW_secondary>.l2C8TW_sectionLabel{padding-bottom:6px}.l2C8TW_secondaryItem{border-top:1px solid var(--dsw-alias-border-l1);gap:4px;min-width:0;padding:10px 0;display:grid}.l2C8TW_secondaryHead{justify-content:space-between;align-items:center;gap:10px;min-width:0;display:flex}.l2C8TW_secondaryTiming{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;font-size:13px;font-weight:600;line-height:1.4}.l2C8TW_secondaryText{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere;margin:0;font-size:12px;line-height:1.5}.l2C8TW_section{border-top:1px solid var(--dsw-alias-border-l1);gap:8px;min-width:0;padding-top:12px;display:grid}.l2C8TW_sectionHead{flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px;display:flex}.l2C8TW_sectionLabel{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:20px}.l2C8TW_count{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.l2C8TW_statsLine{color:var(--dsw-alias-label-tertiary);flex-wrap:wrap;gap:4px 14px;font-size:11px;line-height:18px;display:flex}.l2C8TW_historyTable{border-collapse:collapse;table-layout:fixed;width:100%;font-size:12px}.l2C8TW_historyTable th{border-bottom:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary);text-align:left;padding:0 8px 6px 0;font-size:11px;font-weight:500}.l2C8TW_historyTable td{border-bottom:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-secondary);vertical-align:middle;padding:8px 8px 8px 0}.l2C8TW_historyTable tbody tr:last-child td{border-bottom:0}.l2C8TW_historyTable th:first-child,.l2C8TW_historyTable td:first-child{width:46%}.l2C8TW_historyTable th:nth-child(2),.l2C8TW_historyTable td:nth-child(2){width:36%}.l2C8TW_historyTable th:last-child,.l2C8TW_historyTable td:last-child{width:18%;padding-right:0}.l2C8TW_right,.l2C8TW_historyTable th.l2C8TW_right{text-align:right}.l2C8TW_kindMark{white-space:nowrap;color:var(--dsw-alias-label-secondary);align-items:center;gap:6px;display:inline-flex}.l2C8TW_kindMark i{background:var(--dsw-alias-label-tertiary);border-radius:50%;flex:none;width:6px;height:6px}.l2C8TW_kindRegular i{background:var(--dsw-alias-state-success-primary)}.l2C8TW_kindBanked i{background:var(--dsw-alias-state-warn-label)}.l2C8TW_kindOther i{background:var(--dsw-alias-label-tertiary)}.l2C8TW_rowLink{width:24px;height:24px;color:var(--dsw-alias-brand-primary);border-radius:6px;justify-content:center;align-items:center;font-size:14px;line-height:1;text-decoration:none;display:inline-flex}.l2C8TW_rowLink:hover{background:var(--dsw-alias-bg-layer-2)}.l2C8TW_muted{color:var(--dsw-alias-label-tertiary)}.l2C8TW_sourceGrid{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;display:grid}.l2C8TW_sourceCard{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2,transparent);gap:4px;min-width:0;padding:9px 10px;display:grid}.l2C8TW_sourceHead{align-items:center;gap:6px;min-width:0;display:flex}.l2C8TW_sourceLink{color:var(--dsw-alias-label-primary);white-space:nowrap;text-overflow:ellipsis;font-size:12px;font-weight:600;line-height:18px;text-decoration:none;overflow:hidden}.l2C8TW_sourceLink:hover{text-decoration:underline}.l2C8TW_sourceMeta{color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;font-size:11px;line-height:16px}.l2C8TW_alertRow{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2,transparent);justify-content:space-between;align-items:center;gap:16px;min-width:0;padding:10px 12px;display:flex}.l2C8TW_alertRow>button{flex:none}.l2C8TW_settingText{gap:2px;min-width:0;display:grid}.l2C8TW_settingTitle{color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600;line-height:18px}.l2C8TW_disclaimer{color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}.l2C8TW_spin{flex:none;animation:1s linear infinite l2C8TW_spin}@keyframes l2C8TW_spin{to{transform:rotate(360deg)}}";
+		const tagId$3 = "dsh-codex-oauth/ResetForecastCard.module.css";
 		if (typeof document !== "undefined") {
-			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$3) + "]");
 			const tag = existing ?? document.createElement("style");
-			if (tag.textContent !== css$1) tag.textContent = css$1;
+			if (tag.textContent !== css$3) tag.textContent = css$3;
 			if (!existing) {
 				tag.dataset.plugin = "dsh-codex-oauth";
-				tag.dataset.pluginCss = tagId$1;
+				tag.dataset.pluginCss = tagId$3;
+				document.head.appendChild(tag);
+			}
+		}
+		var ResetForecastCard_module_css_default = {
+			"alertRow": "l2C8TW_alertRow",
+			"badge": "l2C8TW_badge",
+			"badgeExpected": "l2C8TW_badgeExpected",
+			"badgeScheduled": "l2C8TW_badgeScheduled",
+			"badgeWatch": "l2C8TW_badgeWatch",
+			"card": "l2C8TW_card",
+			"count": "l2C8TW_count",
+			"disclaimer": "l2C8TW_disclaimer",
+			"empty": "l2C8TW_empty",
+			"error": "l2C8TW_error",
+			"errorRow": "l2C8TW_errorRow",
+			"eyebrow": "l2C8TW_eyebrow",
+			"head": "l2C8TW_head",
+			"heading": "l2C8TW_heading",
+			"hero": "l2C8TW_hero",
+			"heroFooter": "l2C8TW_heroFooter",
+			"heroTime": "l2C8TW_heroTime",
+			"heroTop": "l2C8TW_heroTop",
+			"hint": "l2C8TW_hint",
+			"historyTable": "l2C8TW_historyTable",
+			"kindBanked": "l2C8TW_kindBanked",
+			"kindMark": "l2C8TW_kindMark",
+			"kindOther": "l2C8TW_kindOther",
+			"kindRegular": "l2C8TW_kindRegular",
+			"mark": "l2C8TW_mark",
+			"metaText": "l2C8TW_metaText",
+			"muted": "l2C8TW_muted",
+			"notice": "l2C8TW_notice",
+			"originalLink": "l2C8TW_originalLink",
+			"originalText": "l2C8TW_originalText",
+			"predictionMeta": "l2C8TW_predictionMeta",
+			"quote": "l2C8TW_quote",
+			"right": "l2C8TW_right",
+			"rowLink": "l2C8TW_rowLink",
+			"secondary": "l2C8TW_secondary",
+			"secondaryHead": "l2C8TW_secondaryHead",
+			"secondaryItem": "l2C8TW_secondaryItem",
+			"secondaryText": "l2C8TW_secondaryText",
+			"secondaryTiming": "l2C8TW_secondaryTiming",
+			"section": "l2C8TW_section",
+			"sectionHead": "l2C8TW_sectionHead",
+			"sectionLabel": "l2C8TW_sectionLabel",
+			"settingText": "l2C8TW_settingText",
+			"settingTitle": "l2C8TW_settingTitle",
+			"sourceCard": "l2C8TW_sourceCard",
+			"sourceGrid": "l2C8TW_sourceGrid",
+			"sourceHead": "l2C8TW_sourceHead",
+			"sourceLink": "l2C8TW_sourceLink",
+			"sourceMeta": "l2C8TW_sourceMeta",
+			"sourceName": "l2C8TW_sourceName",
+			"spin": "l2C8TW_spin",
+			"statsLine": "l2C8TW_statsLine",
+			"subtitle": "l2C8TW_subtitle",
+			"titleLine": "l2C8TW_titleLine",
+			"toolbar": "l2C8TW_toolbar",
+			"updated": "l2C8TW_updated"
+		};
+		//#endregion
+		//#region src/client/ResetForecastCard.tsx
+		/**
+		* Reset forecast card: an opt-in switch, aggregated upcoming reset signals,
+		* public reset history as a compact table, and source freshness. All data
+		* comes from the host's `resetRadar` family; the component never calls an
+		* external site itself.
+		*
+		* @module dsh-codex-oauth/client/ResetForecastCard
+		*/
+		const INITIAL_HISTORY = 8;
+		function historyKind(event, t) {
+			return t(event.kind === "regular" ? "resetKindRegular" : event.kind === "banked" ? "resetKindBanked" : "resetKindOther");
+		}
+		function kindClass(kind) {
+			return (kind === "scheduled" ? ResetForecastCard_module_css_default.badgeScheduled : kind === "watch" ? ResetForecastCard_module_css_default.badgeWatch : ResetForecastCard_module_css_default.badgeExpected) ?? "";
+		}
+		function recordClass(event) {
+			return (event.kind === "regular" ? ResetForecastCard_module_css_default.kindRegular : event.kind === "banked" ? ResetForecastCard_module_css_default.kindBanked : ResetForecastCard_module_css_default.kindOther) ?? "";
+		}
+		function countLabel(count, single, plural, t) {
+			return `${String(count)} ${t(count === 1 ? single : plural)}`;
+		}
+		function sourceLine(source, t) {
+			if (!source.ok) return source.problem === null ? t("resetSourceFailed") : `${t("resetSourceFailed")} · ${source.problem}`;
+			const parts = [countLabel(source.eventCount ?? 0, "resetSourceEventsOne", "resetSourceEvents", t)];
+			if (source.problem !== null) parts.push(source.problem);
+			if (source.stale) parts.push(t("resetSourceStale"));
+			return parts.join(" · ");
+		}
+		function PredictionMeta({ prediction, t, showBadge = true }) {
+			const confidence = confidenceLabel(prediction.confidence, t);
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: ResetForecastCard_module_css_default.predictionMeta,
+				children: [
+					showBadge ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: `${ResetForecastCard_module_css_default.badge} ${kindClass(prediction.kind)}`,
+						children: predictionBadge(prediction.kind, t)
+					}) : null,
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: ResetForecastCard_module_css_default.sourceName,
+						children: sourceLabel(prediction.source)
+					}),
+					confidence === null ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: ResetForecastCard_module_css_default.metaText,
+						children: confidence
+					}),
+					prediction.probability === null ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: ResetForecastCard_module_css_default.metaText,
+						children: `${t("resetProbability")} ${String(prediction.probability)}%`
+					})
+				]
+			});
+		}
+		function OriginalLink({ prediction, t }) {
+			if (prediction.sourceUrl === null) return null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("a", {
+				className: ResetForecastCard_module_css_default.originalLink,
+				href: prediction.sourceUrl,
+				target: "_blank",
+				rel: "noreferrer",
+				children: [
+					t("resetViewOriginal"),
+					" ",
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						"aria-hidden": "true",
+						children: "↗"
+					})
+				]
+			});
+		}
+		function ResetForecastCard({ store, t }) {
+			const { radar, busy, toggling, error, notifications, refresh, setEnabled, setNotifications } = useReset(store);
+			const [showAll, setShowAll] = (0, react.useState)(false);
+			const hintId = (0, react.useId)();
+			const alertHintId = (0, react.useId)();
+			const historyId = (0, react.useId)();
+			const enabled = radar?.enabled === true;
+			const primary = radar?.predictions[0] ?? null;
+			const secondary = radar?.predictions.slice(1) ?? [];
+			const history = radar?.history ?? [];
+			const shownHistory = showAll ? history : history.slice(0, INITIAL_HISTORY);
+			const stats = radar?.stats ?? null;
+			const errorText = error === null ? null : error.includes("重置动态设置无效") ? t("resetSettingInvalid") : error.includes("重置动态设置保存失败") ? t("resetSettingSaveFailed") : error === "reset radar API unavailable" ? t("resetUnavailable") : `${t("resetUnavailable")} ${error}`;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+				className: ResetForecastCard_module_css_default.card,
+				"aria-label": t("resetTitle"),
+				children: [
+					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: ResetForecastCard_module_css_default.head,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ResetForecastCard_module_css_default.heading,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: ResetForecastCard_module_css_default.titleLine,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: ResetForecastCard_module_css_default.mark,
+									"aria-hidden": "true",
+									children: "↻"
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("strong", { children: t("resetTitle") })]
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								id: hintId,
+								className: ResetForecastCard_module_css_default.subtitle,
+								children: enabled ? t("resetSubtitle") : t("resetDisabledHint")
+							})]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
+							checked: enabled,
+							label: t("resetEnable"),
+							describedBy: hintId,
+							disabled: toggling || radar === null && error === null,
+							onChange: (next) => {
+								setEnabled(next);
+							}
+						})]
+					}),
+					errorText !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: ResetForecastCard_module_css_default.errorRow,
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: ResetForecastCard_module_css_default.error,
+							role: "alert",
+							children: errorText
+						}), radar === null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+							variant: "ghost",
+							size: "sm",
+							disabled: busy || toggling,
+							onClick: () => {
+								refresh();
+							},
+							children: t("retry")
+						}) : null]
+					}) : null,
+					radar === null && busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: ResetForecastCard_module_css_default.hint,
+						children: t("resetLoading")
+					}) : null,
+					enabled && radar !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ResetForecastCard_module_css_default.toolbar,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: ResetForecastCard_module_css_default.updated,
+								children: `${t("resetUpdated")} ${formatWhen(radar.fetchedAt)}`
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+								variant: "ghost",
+								size: "sm",
+								disabled: busy,
+								icon: busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.IconLoadingOutlineRegular, {
+									size: 14,
+									className: ResetForecastCard_module_css_default.spin
+								}) : void 0,
+								onClick: () => {
+									refresh();
+								},
+								children: busy ? t("resetRefreshing") : t("resetRefresh")
+							})]
+						}),
+						radar.stale ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: ResetForecastCard_module_css_default.notice,
+							children: t("resetStale")
+						}) : null,
+						radar.state === "ready" ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+							primary === null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: ResetForecastCard_module_css_default.empty,
+								children: t("resetNoPrediction")
+							}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: ResetForecastCard_module_css_default.hero,
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: ResetForecastCard_module_css_default.heroTop,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: ResetForecastCard_module_css_default.eyebrow,
+											children: t("resetPredictionTitle")
+										}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: `${ResetForecastCard_module_css_default.badge} ${kindClass(primary.kind)}`,
+											children: predictionBadge(primary.kind, t)
+										})]
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: ResetForecastCard_module_css_default.heroTime,
+										children: predictionTiming(primary, t)
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+										className: ResetForecastCard_module_css_default.quote,
+										children: primary.translation ?? primary.text
+									}),
+									primary.translation !== null && primary.text !== primary.translation ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+										className: ResetForecastCard_module_css_default.originalText,
+										children: primary.text
+									}) : null,
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: ResetForecastCard_module_css_default.heroFooter,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(PredictionMeta, {
+											prediction: primary,
+											t,
+											showBadge: false
+										}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(OriginalLink, {
+											prediction: primary,
+											t
+										})]
+									})
+								]
+							}),
+							secondary.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: ResetForecastCard_module_css_default.secondary,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+									className: ResetForecastCard_module_css_default.sectionLabel,
+									children: t("resetOtherForecasts")
+								}), secondary.map((prediction) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: ResetForecastCard_module_css_default.secondaryItem,
+									children: [
+										/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+											className: ResetForecastCard_module_css_default.secondaryHead,
+											children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+												className: ResetForecastCard_module_css_default.secondaryTiming,
+												children: predictionTiming(prediction, t)
+											}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(OriginalLink, {
+												prediction,
+												t
+											})]
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)(PredictionMeta, {
+											prediction,
+											t
+										}),
+										/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+											className: ResetForecastCard_module_css_default.secondaryText,
+											children: prediction.translation ?? prediction.text
+										})
+									]
+								}, `${prediction.source}:${prediction.kind}:${prediction.id}`))]
+							}) : null,
+							/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: ResetForecastCard_module_css_default.section,
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: ResetForecastCard_module_css_default.sectionHead,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: ResetForecastCard_module_css_default.sectionLabel,
+											children: t("resetHistoryTitle")
+										}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: ResetForecastCard_module_css_default.count,
+											children: countLabel(stats?.total ?? history.length, "resetHistoryTotalOne", "resetHistoryTotal", t)
+										})]
+									}),
+									stats !== null && stats.lastResetAt !== null ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: ResetForecastCard_module_css_default.statsLine,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: `${t("resetStatsLast")} ${String(stats.daysSinceLast ?? 0)} ${t(stats.daysSinceLast === 1 ? "resetStatsDaysOne" : "resetStatsDays")}` }), stats.avgIntervalDays === null ? null : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: `${t("resetStatsAverage")} ${String(stats.avgIntervalDays)} ${t("resetStatsDays")}` })]
+									}) : null,
+									history.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: ResetForecastCard_module_css_default.hint,
+										children: t("resetNoHistory")
+									}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("table", {
+										className: ResetForecastCard_module_css_default.historyTable,
+										id: historyId,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("thead", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: t("resetHistoryDate") }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", { children: t("resetHistoryType") }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("th", {
+												className: ResetForecastCard_module_css_default.right,
+												children: t("resetHistorySource")
+											})
+										] }) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("tbody", { children: shownHistory.map((event) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("tr", { children: [
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("time", {
+												dateTime: new Date(event.announcedAt).toISOString(),
+												children: formatDate(event.announcedAt)
+											}) }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", { children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+												className: `${ResetForecastCard_module_css_default.kindMark} ${recordClass(event)}`,
+												children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("i", { "aria-hidden": "true" }), historyKind(event, t)]
+											}) }),
+											/* @__PURE__ */ (0, react_jsx_runtime.jsx)("td", {
+												className: ResetForecastCard_module_css_default.right,
+												children: event.sourceUrl === null ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+													className: ResetForecastCard_module_css_default.muted,
+													children: "—"
+												}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+													className: ResetForecastCard_module_css_default.rowLink,
+													href: event.sourceUrl,
+													target: "_blank",
+													rel: "noreferrer",
+													"aria-label": `${t("resetViewOriginal")} · ${formatDate(event.announcedAt)}`,
+													children: "↗"
+												})
+											})
+										] }, event.id)) })]
+									}),
+									history.length > INITIAL_HISTORY ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
+										variant: "ghost",
+										size: "sm",
+										"aria-expanded": showAll,
+										"aria-controls": historyId,
+										onClick: () => {
+											setShowAll((value) => !value);
+										},
+										children: showAll ? t("resetShowLess") : t("resetShowMore")
+									}) : null
+								]
+							})
+						] }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: ResetForecastCard_module_css_default.empty,
+							role: "alert",
+							children: t("resetUnavailable")
+						}),
+						radar.sources.length > 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ResetForecastCard_module_css_default.section,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: ResetForecastCard_module_css_default.sectionLabel,
+								children: t("resetSourcesTitle")
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: ResetForecastCard_module_css_default.sourceGrid,
+								children: radar.sources.map((source) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+									className: ResetForecastCard_module_css_default.sourceCard,
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+										className: ResetForecastCard_module_css_default.sourceHead,
+										children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.StateDot, { state: source.ok ? source.stale ? "warning" : "done" : "error" }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+											className: ResetForecastCard_module_css_default.sourceLink,
+											href: source.url,
+											target: "_blank",
+											rel: "noreferrer",
+											children: source.name
+										})]
+									}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: ResetForecastCard_module_css_default.sourceMeta,
+										children: sourceLine(source, t)
+									})]
+								}, source.id))
+							})]
+						}) : null,
+						/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: ResetForecastCard_module_css_default.alertRow,
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+								className: ResetForecastCard_module_css_default.settingText,
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: ResetForecastCard_module_css_default.settingTitle,
+									children: t("resetToggleTitle")
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									id: alertHintId,
+									className: ResetForecastCard_module_css_default.hint,
+									children: t("resetToggleHint")
+								})]
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Switch, {
+								checked: notifications,
+								label: t("resetToggleTitle"),
+								describedBy: alertHintId,
+								onChange: setNotifications
+							})]
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+							className: ResetForecastCard_module_css_default.disclaimer,
+							children: t("resetDisclaimer")
+						})
+					] }) : null
+				]
+			});
+		}
+		//#endregion
+		//#region \0codex-css:src/client/CodexSignIn.module.css.mjs
+		const css$2 = ".NEjy1a_root{flex-direction:column;gap:12px;width:min(100%,640px);min-width:0;display:flex}.NEjy1a_card{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;gap:12px;padding:14px 16px;font-size:13px;line-height:1.5;display:grid}.NEjy1a_quotaHead{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 12px;min-width:0;display:flex}.NEjy1a_quotaHead strong{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:600;line-height:22px}.NEjy1a_status{align-items:center;gap:6px;min-width:0;display:inline-flex}.NEjy1a_headMeta{flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;min-width:0;display:flex}.NEjy1a_body{flex-direction:column;gap:6px;display:flex}.NEjy1a_row{align-items:baseline;gap:8px;font-size:13px;line-height:22px;display:flex}.NEjy1a_label{color:var(--dsw-alias-label-tertiary);flex:none;min-width:56px}.NEjy1a_value{color:var(--dsw-alias-label-primary);overflow-wrap:anywhere;min-width:0}.NEjy1a_hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_error{color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}.NEjy1a_notice{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_done{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));font-size:12px;line-height:18px}.NEjy1a_actions{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_card progress{width:100%;height:5px;accent-color:var(--dsw-alias-brand-primary)}.NEjy1a_windows{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px 24px;display:grid}.NEjy1a_settingRow{border-top:1px solid var(--dsw-alias-border-l1);justify-content:space-between;align-items:center;gap:16px;min-width:0;padding-top:12px;display:flex}.NEjy1a_settingText{gap:2px;min-width:0;display:grid}.NEjy1a_settingTitle{color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}.NEjy1a_settingRow button{flex:none}.NEjy1a_guardFields{flex-wrap:wrap;align-items:flex-start;gap:12px;display:flex}.NEjy1a_guardField{flex:140px;gap:4px;min-width:0;max-width:180px;display:grid}.NEjy1a_guardField input{width:100%}.NEjy1a_fieldLabel{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}.NEjy1a_device{flex-direction:column;gap:6px;display:flex}.NEjy1a_code{background:var(--dsw-alias-bg-module-platform,var(--dsw-alias-bg-layer-2));border:1px dashed var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md,8px);color:var(--dsw-alias-label-primary);letter-spacing:3px;align-self:flex-start;padding:6px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:600}.NEjy1a_link{color:var(--dsw-alias-brand-primary);overflow-wrap:anywhere;font-size:12px;text-decoration:none}.NEjy1a_link:hover{text-decoration:underline}.NEjy1a_choices{flex-direction:column;gap:6px;display:flex}.NEjy1a_choice{text-align:left;flex-direction:column;align-items:flex-start;gap:1px;display:flex}.NEjy1a_choiceHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}.NEjy1a_answerRow{flex-wrap:wrap;align-items:center;gap:8px;display:flex}.NEjy1a_answerRow>:first-child{flex:1;min-width:180px}.NEjy1a_spin{flex:none;animation:1s linear infinite NEjy1a_spin}@keyframes NEjy1a_spin{to{transform:rotate(360deg)}}";
+		const tagId$2 = "dsh-codex-oauth/CodexSignIn.module.css";
+		if (typeof document !== "undefined") {
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$2) + "]");
+			const tag = existing ?? document.createElement("style");
+			if (tag.textContent !== css$2) tag.textContent = css$2;
+			if (!existing) {
+				tag.dataset.plugin = "dsh-codex-oauth";
+				tag.dataset.pluginCss = tagId$2;
 				document.head.appendChild(tag);
 			}
 		}
@@ -636,7 +1377,7 @@ window.__ModuleLoader__.load({
 		* @param props - the mounted Remote namespace and the bound dictionary.
 		* @returns the card.
 		*/
-		function CodexSignIn({ getApi, t, store }) {
+		function CodexSignIn({ getApi, t, store, resetStore }) {
 			const [remote, setRemote] = (0, react.useState)("connecting");
 			const [status, setStatus] = (0, react.useState)(null);
 			const [flash, setFlash] = (0, react.useState)(null);
@@ -1030,7 +1771,11 @@ window.__ModuleLoader__.load({
 						busy,
 						onSave: saveGuard,
 						t
-					}) : null
+					}) : null,
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(ResetForecastCard, {
+						store: resetStore,
+						t
+					})
 				]
 			});
 		}
@@ -1417,15 +2162,15 @@ window.__ModuleLoader__.load({
 		];
 		//#endregion
 		//#region \0codex-css:src/client/GuardBanner.module.css.mjs
-		const css = ".ooY2Yq_banner{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 16px;padding:10px 14px;font-size:13px;line-height:1.5;display:flex}.ooY2Yq_body{flex:260px;gap:4px;min-width:0;display:grid}.ooY2Yq_head{flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;display:flex}.ooY2Yq_status{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.ooY2Yq_meta{color:var(--dsw-alias-label-tertiary);flex-wrap:wrap;gap:4px 14px;font-size:12px;display:flex}.ooY2Yq_error{color:var(--dsw-alias-state-error-primary);font-size:12px}.ooY2Yq_actions{flex-wrap:wrap;flex:none;align-items:center;gap:8px;display:flex}";
-		const tagId = "dsh-codex-oauth/GuardBanner.module.css";
+		const css$1 = ".ooY2Yq_banner{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 16px;padding:10px 14px;font-size:13px;line-height:1.5;display:flex}.ooY2Yq_body{flex:260px;gap:4px;min-width:0;display:grid}.ooY2Yq_head{flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;display:flex}.ooY2Yq_status{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.ooY2Yq_meta{color:var(--dsw-alias-label-tertiary);flex-wrap:wrap;gap:4px 14px;font-size:12px;display:flex}.ooY2Yq_error{color:var(--dsw-alias-state-error-primary);font-size:12px}.ooY2Yq_actions{flex-wrap:wrap;flex:none;align-items:center;gap:8px;display:flex}";
+		const tagId$1 = "dsh-codex-oauth/GuardBanner.module.css";
 		if (typeof document !== "undefined") {
-			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]");
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
 			const tag = existing ?? document.createElement("style");
-			if (tag.textContent !== css) tag.textContent = css;
+			if (tag.textContent !== css$1) tag.textContent = css$1;
 			if (!existing) {
 				tag.dataset.plugin = "dsh-codex-oauth";
-				tag.dataset.pluginCss = tagId;
+				tag.dataset.pluginCss = tagId$1;
 				document.head.appendChild(tag);
 			}
 		}
@@ -1555,6 +2300,55 @@ window.__ModuleLoader__.load({
 					})]
 				})]
 			});
+		}
+		//#endregion
+		//#region \0codex-css:src/client/ResetToast.module.css.mjs
+		const css = "._2CAs2G_toast{z-index:1100;border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-alias-toast-bg);width:max-content;max-width:min(640px,100vw - 48px);color:var(--dsw-alias-toast-label);box-shadow:var(--dsw-shadow-lv3);pointer-events:none;align-items:center;gap:10px;padding:12px 16px;font-size:14px;line-height:22px;animation:.16s ease-out _2CAs2G_reset-toast-in,1s 7s forwards _2CAs2G_reset-toast-out;display:flex;position:fixed;top:40px;left:50%;transform:translate(-50%)}._2CAs2G_text{overflow-wrap:anywhere;min-width:0}@keyframes _2CAs2G_reset-toast-in{0%{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%)}}@keyframes _2CAs2G_reset-toast-out{to{opacity:0;visibility:hidden}}@media (prefers-reduced-motion:reduce){._2CAs2G_toast{animation:1s 7s forwards _2CAs2G_reset-toast-out}}";
+		const tagId = "dsh-codex-oauth/ResetToast.module.css";
+		if (typeof document !== "undefined") {
+			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId) + "]");
+			const tag = existing ?? document.createElement("style");
+			if (tag.textContent !== css) tag.textContent = css;
+			if (!existing) {
+				tag.dataset.plugin = "dsh-codex-oauth";
+				tag.dataset.pluginCss = tagId;
+				document.head.appendChild(tag);
+			}
+		}
+		var ResetToast_module_css_default = {
+			"reset-toast-in": "_2CAs2G_reset-toast-in",
+			"reset-toast-out": "_2CAs2G_reset-toast-out",
+			"text": "_2CAs2G_text",
+			"toast": "_2CAs2G_toast"
+		};
+		//#endregion
+		//#region src/client/ResetToast.tsx
+		/**
+		* New-forecast toast, registered in the shell overlay. It renders inside the
+		* host's overlay slot (no body portal) and auto-dismisses after its hold time.
+		*
+		* @module dsh-codex-oauth/client/ResetToast
+		*/
+		const HOLD_MS = 8e3;
+		function ResetToast({ store, t }) {
+			const { notice, dismissNotice } = useReset(store);
+			const sequence = notice?.sequence ?? null;
+			(0, react.useEffect)(() => {
+				if (sequence === null) return void 0;
+				const timer = setTimeout(dismissNotice, HOLD_MS);
+				return () => {
+					clearTimeout(timer);
+				};
+			}, [sequence, dismissNotice]);
+			if (notice === null) return null;
+			return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+				className: ResetToast_module_css_default.toast,
+				role: "alert",
+				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: ResetToast_module_css_default.text,
+					children: toastText(notice.prediction, t)
+				})
+			}, notice.sequence);
 		}
 		//#endregion
 		//#region src/client/ErrorBoundary.tsx
@@ -1711,7 +2505,61 @@ window.__ModuleLoader__.load({
 			flowMissing: "当前的 Harness 版本没有为 Codex 注册登录入口，无法发起登录。这通常意味着 llm-pi-ai 未挂载，或它的目录里没有 openai-codex。",
 			routeMissingTitle: "Codex 路由尚未在配置里声明",
 			routeMissing: "登录本身可以完成，但 Harness 还不会把请求发给 Codex——profile 里缺少 llm-pi-ai 的 providers[\"openai-codex\"]。在「模型」设置里添加该供应商（留空即用订阅登录，不需要 API Key），然后回到这里。",
-			retry: "重试"
+			retry: "重试",
+			resetTitle: "Codex 重置动态",
+			resetEnable: "Codex 重置动态",
+			resetSubtitle: "公开社区预报与发放历史，仅供参考",
+			resetDisabledHint: "默认关闭；开启后才会读取公开信源，并在新预测出现时提醒。",
+			resetSettingInvalid: "重置动态设置无效。",
+			resetSettingSaveFailed: "重置动态设置保存失败，请检查 DSH 配置目录是否可写。",
+			resetRefresh: "刷新动态",
+			resetRefreshing: "正在刷新…",
+			resetUpdated: "更新于",
+			resetStale: "当前显示最近一次保存的快照，部分来源可能尚未更新。",
+			resetUnavailable: "暂时读不到重置动态，稍后再试。",
+			resetLoading: "正在读取公开重置信源…",
+			resetNoPrediction: "目前没有待执行公告或新预测，等待新消息。",
+			resetPredictionTitle: "下一次重置",
+			resetKindScheduled: "待执行公告",
+			resetKindWatch: "社区观察",
+			resetKindExpected: "独立站点预测",
+			resetReferenceDeadline: "参考截止时间",
+			resetExpectedBefore: "预计不晚于",
+			resetWindow: "观察窗口",
+			resetExpectedBy: "预计在这个时段前",
+			resetExpectedAfter: "预计从此时段起",
+			resetTimeUnknown: "来源没有给出可换算的时间",
+			resetOtherForecasts: "其他来源的预报",
+			resetProbability: "来源预测概率",
+			resetConfidenceLow: "时间研判：低",
+			resetConfidenceMedium: "时间研判：中",
+			resetConfidenceHigh: "时间研判：高",
+			resetViewOriginal: "查看原文",
+			resetHistoryTitle: "发放历史",
+			resetHistoryDate: "日期",
+			resetHistoryType: "类型",
+			resetHistorySource: "原文",
+			resetHistoryTotal: "条记录",
+			resetHistoryTotalOne: "条记录",
+			resetShowMore: "展开更多",
+			resetShowLess: "收起",
+			resetKindRegular: "常规重置",
+			resetKindBanked: "备用额度",
+			resetKindOther: "其他记录",
+			resetNoHistory: "还没有可显示的历史记录。",
+			resetStatsAverage: "近期平均间隔",
+			resetStatsLast: "距上次重置",
+			resetStatsDays: "天",
+			resetStatsDaysOne: "天",
+			resetSourcesTitle: "信源状态",
+			resetSourceEvents: "条可见历史",
+			resetSourceEventsOne: "条可见历史",
+			resetSourceStale: "缓存较旧",
+			resetSourceFailed: "不可用",
+			resetToggleTitle: "新预测提醒",
+			resetToggleHint: "收到新的待执行公告或预测时，在页面顶部弹出提醒。首次读取只建立基线，不会补弹旧预报。",
+			resetToastPrefix: "Codex 重置新预测",
+			resetDisclaimer: "公开社区数据与预测，不代表 OpenAI 官方承诺，也不代表个人额度到账时间。"
 		};
 		const en = {
 			nav: "Codex sign-in",
@@ -1792,7 +2640,61 @@ window.__ModuleLoader__.load({
 			flowMissing: "This Harness build registered no sign-in flow for Codex, so one cannot be started. That usually means llm-pi-ai is not mounted, or its catalog ships no openai-codex.",
 			routeMissingTitle: "The Codex route is not declared yet",
 			routeMissing: "Signing in will work, but Harness still will not route requests to Codex: the profile declares no providers[\"openai-codex\"] for llm-pi-ai. Add that provider in Models settings (leave it empty — the subscription sign-in needs no API key), then come back.",
-			retry: "Retry"
+			retry: "Retry",
+			resetTitle: "Codex reset radar",
+			resetEnable: "Codex reset radar",
+			resetSubtitle: "Public community forecasts and reset history, for reference only",
+			resetDisabledHint: "Off by default. Turn on to read public sources and get alerts for new forecasts.",
+			resetSettingInvalid: "The reset radar setting is invalid.",
+			resetSettingSaveFailed: "Could not save the reset radar setting. Check that the DSH config directory is writable.",
+			resetRefresh: "Refresh",
+			resetRefreshing: "Refreshing…",
+			resetUpdated: "Updated",
+			resetStale: "Showing the latest saved snapshot; some sources may be behind.",
+			resetUnavailable: "Reset updates are unavailable right now. Try again shortly.",
+			resetLoading: "Reading public reset sources…",
+			resetNoPrediction: "No upcoming announcement or forecast right now. Waiting for news.",
+			resetPredictionTitle: "Next reset",
+			resetKindScheduled: "Announced reset",
+			resetKindWatch: "Community watch",
+			resetKindExpected: "Independent forecast",
+			resetReferenceDeadline: "Reference deadline",
+			resetExpectedBefore: "Expected before",
+			resetWindow: "Watch window",
+			resetExpectedBy: "Expected by",
+			resetExpectedAfter: "Expected after",
+			resetTimeUnknown: "The source gave no machine-readable time",
+			resetOtherForecasts: "Other forecasts",
+			resetProbability: "Source probability",
+			resetConfidenceLow: "Time assessment: low",
+			resetConfidenceMedium: "Time assessment: medium",
+			resetConfidenceHigh: "Time assessment: high",
+			resetViewOriginal: "View original",
+			resetHistoryTitle: "Reset history",
+			resetHistoryDate: "Date",
+			resetHistoryType: "Type",
+			resetHistorySource: "Post",
+			resetHistoryTotal: "records",
+			resetHistoryTotalOne: "record",
+			resetShowMore: "Show more",
+			resetShowLess: "Show less",
+			resetKindRegular: "Usage reset",
+			resetKindBanked: "Banked reset",
+			resetKindOther: "Other record",
+			resetNoHistory: "No reset history available yet.",
+			resetStatsAverage: "Recent average interval",
+			resetStatsLast: "Since last reset",
+			resetStatsDays: "days",
+			resetStatsDaysOne: "day",
+			resetSourcesTitle: "Sources",
+			resetSourceEvents: "visible records",
+			resetSourceEventsOne: "visible record",
+			resetSourceStale: "stale",
+			resetSourceFailed: "unavailable",
+			resetToggleTitle: "New forecast alerts",
+			resetToggleHint: "Shows a banner at the top of the page when a new announcement or forecast arrives. The first read only sets a baseline; existing forecasts are not re-announced.",
+			resetToastPrefix: "New Codex reset forecast",
+			resetDisclaimer: "Public community data and predictions; not an OpenAI commitment and not your account delivery time."
 		};
 		/**
 		* Bind one dictionary lookup to a locale service.
@@ -1901,6 +2803,19 @@ window.__ModuleLoader__.load({
 				if (!api || typeof api.cachedQuota !== "function") return null;
 				return unwrap(await api.cachedQuota());
 			});
+			const resetStore = createResetStore(async () => {
+				const api = getApi();
+				if (!api || typeof api.resetRadar !== "function") throw new Error("reset radar API unavailable");
+				return unwrap(await api.resetRadar());
+			}, async () => {
+				const api = getApi();
+				if (!api || typeof api.refreshResetRadar !== "function") throw new Error("reset radar API unavailable");
+				return unwrap(await api.refreshResetRadar());
+			}, async (enabled) => {
+				const api = getApi();
+				if (!api || typeof api.setResetEnabled !== "function") throw new Error("reset radar API unavailable");
+				return unwrap(await api.setResetEnabled(JSON.stringify({ enabled })));
+			});
 			ctx.effect(() => {
 				let dispose;
 				let unloaded = false;
@@ -1931,7 +2846,8 @@ window.__ModuleLoader__.load({
 				} }, (0, react.createElement)(CodexSignIn, {
 					getApi,
 					t,
-					store
+					store,
+					resetStore
 				})));
 			});
 			ctx.inject([remoteName], (scoped) => {
@@ -1957,6 +2873,16 @@ window.__ModuleLoader__.load({
 					getApi,
 					t,
 					store
+				})));
+				scoped.slots.inject("shell.overlay", () => scoped.slots.register({
+					name: "shell.overlay",
+					id: "codex-oauth-reset-toast",
+					order: 40,
+					locale: NS,
+					label: () => t("resetToastPrefix")
+				}, () => (0, react.createElement)(ResetToast, {
+					store: resetStore,
+					t
 				})));
 			});
 		}

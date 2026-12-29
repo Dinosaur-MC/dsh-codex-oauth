@@ -265,8 +265,9 @@ async function signInProbe(url, cookie, check) {
  * @param url - the banner URL.
  * @param check - the assertion recorder.
  * @param screenshotPath - where to write the card image, if anywhere.
+ * @param stageHome - the isolated DSH_HOME the browser's host writes to.
  */
-async function browserProbe(url, check, screenshotPath, defaultModel) {
+async function browserProbe(url, check, screenshotPath, defaultModel, stageHome) {
   let chromium
   try {
     ({ chromium } = await import('playwright'))
@@ -387,13 +388,99 @@ async function browserProbe(url, check, screenshotPath, defaultModel) {
       'no quota guard section in the card',
     )
 
-    if (screenshotPath !== undefined) {
+    // The reset radar is opt-in. A fresh staging home must show its switch off,
+    // and turning it on must reach the host and render the source strip even
+    // when the public sites are unreachable (the card then shows failures).
+    const resetTitle = dialog.getByText(/^(Codex 重置动态|Codex reset radar)$/)
+    await resetTitle.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+    check('the reset forecast card renders', await resetTitle.count() > 0, 'no reset radar heading in the settings card')
+    const resetSection = resetTitle.first().locator('xpath=ancestor::section[1]')
+    const resetSwitch = resetSection.locator('button[role="switch"]').first()
+    await resetSwitch.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {})
+    check(
+      'the reset radar switch is off by default',
+      await resetSwitch.count() > 0 && await resetSwitch.getAttribute('aria-checked') === 'false',
+      'the default reset radar switch is missing or on',
+    )
+    const screenshotTarget = screenshotPath === undefined ? undefined : resolve(root, screenshotPath)
+    if (screenshotTarget !== undefined) {
       if (await dialog.count() === 0) throw new Error('--screenshot requested, but the settings dialog is not open')
-      const target = resolve(root, screenshotPath)
-      await mkdir(dirname(target), { recursive: true })
-      await dialog.screenshot({ path: target })
-      process.stdout.write(`stage-verify: card screenshot written to ${target}\n`)
+      await mkdir(dirname(screenshotTarget), { recursive: true })
+      await dialog.screenshot({ path: screenshotTarget })
+      process.stdout.write(`stage-verify: card screenshot written to ${screenshotTarget}\n`)
     }
+    const resetSettingsPath = join(stageHome, 'codex-oauth-reset.json')
+    const savedResetEnabled = async () => {
+      try {
+        return JSON.parse(await readFile(resetSettingsPath, 'utf8')).enabled === true
+      } catch {
+        return null
+      }
+    }
+    await resetSwitch.click({ timeout: 8000 }).catch(() => {})
+    await resetSection.getByText('TIBO', { exact: true }).first().waitFor({ state: 'visible', timeout: 12000 }).catch(() => {})
+    const resetText = await resetSection.innerText().catch(() => '')
+    const resetSwitches = resetSection.locator('button[role="switch"]')
+    check(
+      'enabling the reset radar loads public sources and the new-forecast alert',
+      await resetSwitch.getAttribute('aria-checked') === 'true'
+        && /Codex Resets/.test(resetText) && /AI Reset Alert/.test(resetText)
+        && await resetSwitches.count() >= 2,
+      'sources or the new-forecast switch did not appear after enabling the reset radar',
+    )
+    check(
+      'the reset radar switch persists its enabled state in DSH_HOME',
+      await savedResetEnabled() === true,
+      'codex-oauth-reset.json did not record enabled=true',
+    )
+    if (screenshotTarget !== undefined) {
+      const resetTarget = screenshotTarget.replace(/\.png$/i, '-reset.png')
+      // Element screenshots clip at the viewport height; grow the viewport so
+      // the full enabled card (through sources and alert toggle) is captured.
+      const viewport = page.viewportSize()
+      if (viewport !== null) await page.setViewportSize({ width: viewport.width, height: Math.max(viewport.height, 2400) })
+      // The settings dialog scrolls inside a fixed-height container, which
+      // clips element screenshots. Relax its scroll ancestors for this image.
+      await resetSection.evaluate((element) => {
+        let node = element.parentElement
+        while (node !== null && node !== document.documentElement) {
+          const style = window.getComputedStyle(node)
+          if (node.getAttribute('role') === 'dialog' || /(auto|scroll|hidden)/.test(style.overflowY) || style.maxHeight !== 'none') {
+            node.style.maxHeight = 'none'
+            node.style.height = 'auto'
+            node.style.overflowY = 'visible'
+          }
+          node = node.parentElement
+        }
+      }).catch(() => {})
+      await resetSection.scrollIntoViewIfNeeded().catch(() => {})
+      await page.waitForTimeout(300)
+      let capturedReset = false
+      await resetSection.screenshot({ path: resetTarget }).then(() => { capturedReset = true }).catch((error) => {
+        process.stdout.write(`stage-verify: could not capture the reset card: ${String(error)}\n`)
+      })
+      if (capturedReset) process.stdout.write(`stage-verify: reset card screenshot written to ${resetTarget}\n`)
+      if (viewport !== null) await page.setViewportSize(viewport)
+    }
+    await resetSwitch.click({ timeout: 8000 }).catch(() => {})
+    await page.waitForFunction(
+      (element) => element?.getAttribute('aria-checked') === 'false',
+      await resetSwitch.elementHandle(),
+      { timeout: 5000 },
+    ).catch(() => {})
+    const resetOffText = await resetSection.innerText().catch(() => '')
+    check(
+      'turning the reset radar off hides its sources and alert control',
+      await resetSwitch.getAttribute('aria-checked') === 'false'
+        && await resetSection.locator('button[role="switch"]').count() === 1
+        && !/Codex Resets/.test(resetOffText),
+      'the reset card did not collapse back to its off state',
+    )
+    check(
+      'the reset radar switch persists its disabled state in DSH_HOME',
+      await savedResetEnabled() === false,
+      'codex-oauth-reset.json did not record enabled=false',
+    )
 
     // The second client surface: the quota control beside the model picker.
     // It is intentionally conditional on the provider, so drive the real model
@@ -781,7 +868,7 @@ try {
     }
 
     if (options.browser === true || options.screenshot !== undefined) {
-      await browserProbe(url, check, options.screenshot, options.defaultModel)
+      await browserProbe(url, check, options.screenshot, options.defaultModel, stageHome)
     }
   } finally {
     child.kill('SIGTERM')

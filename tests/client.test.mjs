@@ -144,7 +144,7 @@ test('the mounted contribution declares the host methods', async () => {
   assert.equal(record.mounted.package, 'dsh-codex-oauth')
   assert.deepEqual(record.mounted.descriptors.map((descriptor) => descriptor.method), [
     'status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard',
-    'resumeGuard', 'cancelGuardWaiting',
+    'resumeGuard', 'cancelGuardWaiting', 'resetRadar', 'refreshResetRadar', 'setResetEnabled',
   ])
   // `answer` is the one method with an argument, and its wire field has to be
   // the host method's own parameter name.
@@ -155,7 +155,9 @@ test('the mounted contribution declares the host methods', async () => {
   assert.deepEqual(answer.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['value', 'value', 'json']])
   const setGuard = record.mounted.descriptors.find((descriptor) => descriptor.method === 'setGuard')
   assert.deepEqual(setGuard.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['payload', 'payload', 'json']])
-  for (const method of ['cachedQuota', 'refreshQuota', 'resumeGuard', 'cancelGuardWaiting']) {
+  const setReset = record.mounted.descriptors.find((descriptor) => descriptor.method === 'setResetEnabled')
+  assert.deepEqual(setReset.parameters.map((parameter) => [parameter.name, parameter.wire, parameter.source]), [['payload', 'payload', 'json']])
+  for (const method of ['cachedQuota', 'refreshQuota', 'resumeGuard', 'cancelGuardWaiting', 'resetRadar', 'refreshResetRadar']) {
     const descriptor = record.mounted.descriptors.find((entry) => entry.method === method)
     assert.deepEqual(descriptor.parameters, [])
   }
