@@ -170,7 +170,7 @@ test('the declared methods match the host service', async () => {
   const contribution = await contributionOf()
   assert.deepEqual(
     contribution.descriptors.map((descriptor) => descriptor.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting', 'resetRadar', 'refreshResetRadar', 'setResetEnabled'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting', 'cancelGuardWaitingForSession', 'resetRadar', 'refreshResetRadar', 'setResetEnabled'],
   )
   // The one method with an argument: its wire field has to be the host
   // method's own parameter name, which the SRC descriptor derives from the
@@ -181,6 +181,8 @@ test('the declared methods match the host service', async () => {
   assert.deepEqual(setGuard.parameters.map((parameter) => parameter.wire), ['payload'])
   const setReset = contribution.descriptors.find((descriptor) => descriptor.method === 'setResetEnabled')
   assert.deepEqual(setReset.parameters.map((parameter) => parameter.wire), ['payload'])
+  const cancelSession = contribution.descriptors.find((descriptor) => descriptor.method === 'cancelGuardWaitingForSession')
+  assert.deepEqual(cancelSession.parameters.map((parameter) => parameter.wire), ['sessionId'])
   const refreshQuota = contribution.descriptors.find((descriptor) => descriptor.method === 'refreshQuota')
   assert.deepEqual(refreshQuota.parameters, [])
   const cachedQuota = contribution.descriptors.find((descriptor) => descriptor.method === 'cachedQuota')

@@ -1,9 +1,14 @@
 .banner {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px 16px;
+  flex: none;
+  width: min(calc(100% - var(--dsh-composer-side-clearance, 16px) - var(--dsh-composer-side-clearance, 16px)), var(--dsh-composer-card-max-width, 760px));
+  max-width: 100%;
+  margin: 0 auto;
   min-width: 0;
   padding: 10px 14px;
   border: 1px solid var(--dsw-alias-border-l1);

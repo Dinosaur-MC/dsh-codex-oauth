@@ -667,3 +667,44 @@ test('a later quota-error reset extends an active window pause', async (t) => {
     guard.dispose()
   }
 })
+
+test('waiting requests are reported and cancelled per session', async (t) => {
+  const start = 2_700_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  const guard = new QuotaGuard(async () => quota(4, 80, start + 3_600_000, start + 86_400_000), {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10,
+  })
+  t.after(() => guard.dispose())
+  await guard.refreshNow()
+  assert.equal(guard.view().paused, true)
+  let innerCalls = 0
+  const inner = () => {
+    innerCalls += 1
+    return streamText('ok')
+  }
+  const request = (sessionId) => guard.wrap({ provider: 'openai-codex', sessionId }, inner)[Symbol.asyncIterator]().next()
+  const a1 = request('a')
+  const a2 = request('a')
+  const b1 = request('b')
+  await flush()
+  let view = guard.view()
+  assert.equal(view.waiting, 3)
+  assert.deepEqual(view.waitingBySession, { a: 2, b: 1 })
+  assert.equal(guard.cancelWaiting('a'), 2)
+  const [ra, rb] = await Promise.all([a1, a2])
+  assert.equal(ra.value.type, 'finish')
+  assert.equal(ra.value.reason.kind, 'aborted')
+  assert.equal(rb.value.reason.kind, 'aborted')
+  view = guard.view()
+  assert.equal(view.waiting, 1)
+  assert.deepEqual(view.waitingBySession, { b: 1 })
+  assert.equal(guard.cancelWaiting('a'), 0)
+  assert.equal(guard.cancelWaiting('unknown'), 0)
+  assert.equal(guard.cancelWaiting('b'), 1)
+  const rb2 = await b1
+  assert.equal(rb2.value.reason.kind, 'aborted')
+  view = guard.view()
+  assert.equal(view.waiting, 0)
+  assert.deepEqual(view.waitingBySession, {})
+  assert.equal(innerCalls, 0)
+})

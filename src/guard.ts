@@ -198,6 +198,12 @@ interface PauseState {
 interface GuardStreamOptions {
   readonly provider?: unknown
   readonly signal?: unknown
+  readonly sessionId?: unknown
+}
+
+interface Waiter {
+  readonly sessionId: string | null
+  readonly release: (outcome: WaitOutcome) => void
 }
 
 type Chunk = { readonly type?: unknown; readonly reason?: unknown }
@@ -224,7 +230,7 @@ export class QuotaGuard {
   /** Absolute deadline of the hourly paused re-check; polling status() must not postpone it. */
   private nextPauseCheckAt = 0
   private timer: ReturnType<typeof setTimeout> | null = null
-  private readonly waiters = new Set<(outcome: WaitOutcome) => void>()
+  private readonly waiters = new Set<Waiter>()
   private refreshing: Promise<void> | null = null
   private refreshToken = 0
   private disposed = false
@@ -299,6 +305,11 @@ export class QuotaGuard {
     const now = Date.now()
     const pause = this.evaluate(now)
     this.schedule()
+    const waitingBySession: Record<string, number> = {}
+    for (const waiter of this.waiters) {
+      if (waiter.sessionId === null) continue
+      waitingBySession[waiter.sessionId] = (waitingBySession[waiter.sessionId] ?? 0) + 1
+    }
     return {
       ...this.config,
       paused: pause !== null,
@@ -306,6 +317,7 @@ export class QuotaGuard {
       pausedAt: pause === null ? null : pause.pausedAt,
       resumeAt: pause === null ? null : pause.resumeAt,
       waiting: this.waiters.size,
+      waitingBySession,
     }
   }
 
@@ -333,14 +345,18 @@ export class QuotaGuard {
     this.schedule()
   }
 
-  /** Cancel requests currently waiting at the gate; returns how many were cancelled. */
-  cancelWaiting(): number {
-    if (this.waiters.size === 0) return 0
-    const pending = [...this.waiters]
-    this.waiters.clear()
-    for (const release of pending) {
+  /**
+   * Cancel requests currently waiting at the gate; returns how many were
+   * cancelled. When sessionId is given, only that session's waiters are
+   * cancelled; omitting it preserves the global cancel behavior.
+   */
+  cancelWaiting(sessionId?: string): number {
+    const pending = [...this.waiters].filter((waiter) => sessionId === undefined || waiter.sessionId === sessionId)
+    if (pending.length === 0) return 0
+    for (const waiter of pending) this.waiters.delete(waiter)
+    for (const waiter of pending) {
       try {
-        release('cancelled')
+        waiter.release('cancelled')
       } catch {
         // A releasing waiter must never break cancellation of the rest.
       }
@@ -402,10 +418,13 @@ export class QuotaGuard {
     this.noteActivity()
     const streamOptions = options as GuardStreamOptions
     const signal = isAbortSignal(streamOptions.signal) ? streamOptions.signal : undefined
+    const sessionId = typeof streamOptions.sessionId === 'string' && streamOptions.sessionId.length > 0
+      ? streamOptions.sessionId
+      : null
     let inner: Promise<AsyncIterable<unknown>> | null = null
     const getInner = (): Promise<AsyncIterable<unknown>> => {
       if (inner === null) {
-        inner = this.waitForOpen(signal).then((outcome) => {
+        inner = this.waitForOpen(signal, sessionId).then((outcome) => {
           if (outcome !== 'open') return this.cancelledStream(outcome)
           try {
             return next()
@@ -713,22 +732,24 @@ export class QuotaGuard {
     }
   }
 
-  private waitForOpen(signal: AbortSignal | undefined): Promise<WaitOutcome> {
+  private waitForOpen(signal: AbortSignal | undefined, sessionId: string | null): Promise<WaitOutcome> {
     return new Promise((resolve) => {
       let finished = false
+      let waiter: Waiter | null = null
       const onAbort = (): void => { release('aborted') }
       const release = (outcome: WaitOutcome): void => {
         if (finished) return
         finished = true
-        this.waiters.delete(release)
+        if (waiter !== null) this.waiters.delete(waiter)
         signal?.removeEventListener('abort', onAbort)
         resolve(outcome)
       }
+      waiter = { sessionId, release }
       if (this.disposed || signal?.aborted === true || !this.paused()) {
         release('open')
         return
       }
-      this.waiters.add(release)
+      this.waiters.add(waiter)
       signal?.addEventListener('abort', onAbort, { once: true })
     })
   }
@@ -736,9 +757,9 @@ export class QuotaGuard {
   private wake(outcome: WaitOutcome): void {
     const waiters = [...this.waiters]
     this.waiters.clear()
-    for (const release of waiters) {
+    for (const waiter of waiters) {
       try {
-        release(outcome)
+        waiter.release(outcome)
       } catch {
         // A releasing waiter must never break the state transition that woke it.
       }

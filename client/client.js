@@ -88,6 +88,7 @@ window.__ModuleLoader__.load({
 				unary("setGuard", ["payload"]),
 				unary("resumeGuard"),
 				unary("cancelGuardWaiting"),
+				unary("cancelGuardWaitingForSession", ["sessionId"]),
 				unary("resetRadar"),
 				unary("refreshResetRadar"),
 				unary("setResetEnabled", ["payload"])
@@ -325,6 +326,31 @@ window.__ModuleLoader__.load({
 			};
 		}
 		//#endregion
+		//#region src/client/modelDirectory.ts
+		/** Resolve the official picker's per-session directory store, when available. */
+		function directoryStore(getModelDirectories, sessionId) {
+			if (getModelDirectories === void 0 || sessionId === "") return void 0;
+			try {
+				return getModelDirectories()?.directoryFor(sessionId)?.store;
+			} catch {
+				return;
+			}
+		}
+		/**
+		* Whether this session's effective model is openai-codex. The picker directory
+		* carries the catalog default and optimistic switch; the session projection is
+		* the fallback while the directory is absent or still loading.
+		*/
+		function useIsCodexSession({ sessionId, useProjection, getModelDirectories }) {
+			const projected = useProjection?.("modelSelection", (value) => value?.next?.provider === "openai-codex") ?? false;
+			const store = directoryStore(getModelDirectories, sessionId ?? "");
+			const subscribe = (0, react.useCallback)((listener) => store?.subscribe(listener) ?? (() => {}), [store]);
+			const read = (0, react.useCallback)(() => store?.getSnapshot(), [store]);
+			const selection = (0, react.useSyncExternalStore)(subscribe, read, read);
+			const chosen = selection?.pending ?? selection?.current ?? null;
+			return chosen !== null ? chosen.provider === "openai-codex" : projected;
+		}
+		//#endregion
 		//#region \0codex-css:src/client/CodexQuotaButton.module.css.mjs
 		const css$4 = ".QuZLvW_trigger,.QuZLvW_refresh{height:28px;color:var(--dsw-alias-label-secondary);font:inherit;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer;background:0 0;border:0;border-radius:8px;align-items:center;gap:5px;padding:0 6px;font-size:12px;display:inline-flex}.QuZLvW_trigger:hover,.QuZLvW_trigger[aria-expanded=true],.QuZLvW_refresh:hover{background:var(--dsw-alias-bg-layer-2)}.QuZLvW_refresh:hover{color:var(--dsw-alias-label-primary)}.QuZLvW_trigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh:focus-visible{outline:2px solid var(--dsw-alias-brand-primary)}.QuZLvW_refresh{color:var(--dsw-alias-brand-primary)}.QuZLvW_refresh[aria-disabled=true]{cursor:progress;color:var(--dsw-alias-label-secondary)}.QuZLvW_trigger,.QuZLvW_window{--quota-color:var(--dsw-alias-label-primary)}.QuZLvW_trigger[data-tone=high],.QuZLvW_window[data-tone=high]{--quota-color:var(--dsw-alias-state-success-primary)}.QuZLvW_trigger[data-tone=medium],.QuZLvW_window[data-tone=medium]{--quota-color:var(--dsw-alias-state-warn-primary)}.QuZLvW_trigger[data-tone=low],.QuZLvW_window[data-tone=low]{--quota-color:var(--dsw-alias-state-error-primary)}.QuZLvW_window strong{color:var(--quota-color)}.QuZLvW_trigger[data-tone]>svg>circle{stroke:var(--quota-color)!important}.QuZLvW_trigger[data-tone]>span{color:var(--quota-color)!important;-webkit-text-fill-color:var(--quota-color)!important}.QuZLvW_panel{z-index:1000;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l1);width:min(264px,100vw - 16px);max-height:calc(100vh - 16px);box-shadow:0 6px 20px var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-variant-numeric:tabular-nums;border-radius:14px;outline:none;gap:12px;padding:12px 16px 14px;font-size:13px;line-height:1.5;display:grid;position:fixed;overflow:auto}.QuZLvW_row{justify-content:space-between;align-items:center;gap:8px;display:flex}.QuZLvW_window{gap:5px;display:grid}.QuZLvW_track{background:var(--dsw-alias-border-l1);border-radius:5px;overflow:hidden}.QuZLvW_track>div{background:var(--quota-color);height:5px}.QuZLvW_note{color:var(--dsw-alias-label-secondary);font-size:12px}.QuZLvW_note progress{width:100%;accent-color:var(--dsw-alias-brand-primary)}";
 		const tagId$4 = "dsh-codex-oauth/CodexQuotaButton.module.css";
@@ -350,32 +376,17 @@ window.__ModuleLoader__.load({
 		//#endregion
 		//#region src/client/CodexQuotaButton.tsx
 		/**
-		* Resolve the host's live model directory store for one session. The picker
-		* plugin may not have resolved a brand-new session yet; that must fall back to
-		* the projection rather than blank the slot.
-		*/
-		function directoryStore(getModelDirectories, sessionId) {
-			if (getModelDirectories === void 0) return void 0;
-			try {
-				return getModelDirectories()?.directoryFor(sessionId)?.store;
-			} catch {
-				return;
-			}
-		}
-		/**
 		* `next` accounts for a change that has not yet produced a model request, but
 		* a fresh session has no `next` at all: the picker's effective model is the
 		* catalog default, and an in-flight switch is optimistic in the directory.
 		* Read the picker's directory first and keep the projection as the fallback.
 		*/
 		function CodexQuotaButton({ sessionId, useProjection, useDocumentPortal, getModelDirectories, ...props }) {
-			const projected = useProjection?.("modelSelection", (value) => value?.next?.provider === "openai-codex") ?? false;
-			const store = directoryStore(getModelDirectories, sessionId);
-			const subscribe = (0, react.useCallback)((listener) => store?.subscribe(listener) ?? (() => {}), [store]);
-			const read = (0, react.useCallback)(() => store?.getSnapshot(), [store]);
-			const selection = (0, react.useSyncExternalStore)(subscribe, read, read);
-			const chosen = selection?.pending ?? selection?.current ?? null;
-			const codex = chosen !== null ? chosen.provider === "openai-codex" : projected;
+			const codex = useIsCodexSession({
+				sessionId,
+				useProjection,
+				getModelDirectories
+			});
 			const DocumentPortal = useDocumentPortal?.();
 			return codex && DocumentPortal ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Quota, {
 				...props,
@@ -2162,7 +2173,7 @@ window.__ModuleLoader__.load({
 		];
 		//#endregion
 		//#region \0codex-css:src/client/GuardBanner.module.css.mjs
-		const css$1 = ".ooY2Yq_banner{border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;color:var(--dsw-alias-label-primary);flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 16px;padding:10px 14px;font-size:13px;line-height:1.5;display:flex}.ooY2Yq_body{flex:260px;gap:4px;min-width:0;display:grid}.ooY2Yq_head{flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;display:flex}.ooY2Yq_status{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.ooY2Yq_meta{color:var(--dsw-alias-label-tertiary);flex-wrap:wrap;gap:4px 14px;font-size:12px;display:flex}.ooY2Yq_error{color:var(--dsw-alias-state-error-primary);font-size:12px}.ooY2Yq_actions{flex-wrap:wrap;flex:none;align-items:center;gap:8px;display:flex}";
+		const css$1 = ".ooY2Yq_banner{box-sizing:border-box;width:min(calc(100% - var(--dsh-composer-side-clearance,16px) - var(--dsh-composer-side-clearance,16px)), var(--dsh-composer-card-max-width,760px));border:1px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);min-width:0;max-width:100%;color:var(--dsw-alias-label-primary);flex-wrap:wrap;flex:none;justify-content:space-between;align-items:center;gap:10px 16px;margin:0 auto;padding:10px 14px;font-size:13px;line-height:1.5;display:flex}.ooY2Yq_body{flex:260px;gap:4px;min-width:0;display:grid}.ooY2Yq_head{flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0;display:flex}.ooY2Yq_status{color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.ooY2Yq_meta{color:var(--dsw-alias-label-tertiary);flex-wrap:wrap;gap:4px 14px;font-size:12px;display:flex}.ooY2Yq_error{color:var(--dsw-alias-state-error-primary);font-size:12px}.ooY2Yq_actions{flex-wrap:wrap;flex:none;align-items:center;gap:8px;display:flex}";
 		const tagId$1 = "dsh-codex-oauth/GuardBanner.module.css";
 		if (typeof document !== "undefined") {
 			const existing = document.querySelector("style[data-plugin-css=" + JSON.stringify(tagId$1) + "]");
@@ -2193,7 +2204,12 @@ window.__ModuleLoader__.load({
 		*/
 		const POLL_ACTIVE_MS = 2e3;
 		const POLL_IDLE_MS = 5e3;
-		function GuardBanner({ getApi, t, store }) {
+		function GuardBanner({ getApi, t, store, sessionId, session, useProjection, getModelDirectories }) {
+			const codex = useIsCodexSession({
+				sessionId,
+				useProjection,
+				getModelDirectories
+			});
 			const [guard, setGuard] = (0, react.useState)(null);
 			const [busy, setBusy] = (0, react.useState)(null);
 			const [failure, setFailure] = (0, react.useState)(null);
@@ -2239,7 +2255,7 @@ window.__ModuleLoader__.load({
 				setBusy(action);
 				setFailure(null);
 				try {
-					const value = unwrap(action === "cancel" ? await api.cancelGuardWaiting() : await api.resumeGuard());
+					const value = unwrap(action === "cancel" ? typeof sessionId === "string" && sessionId !== "" && typeof api.cancelGuardWaitingForSession === "function" ? await api.cancelGuardWaitingForSession(sessionId) : await api.cancelGuardWaiting() : await api.resumeGuard());
 					seq.current += 1;
 					store.sync(value.quota, Date.now());
 					setGuard(value.guard ?? null);
@@ -2251,9 +2267,11 @@ window.__ModuleLoader__.load({
 				}
 			};
 			if (guard === null || !guard.enabled) return null;
-			if (!guard.paused && guard.waiting === 0) return null;
+			const waitingHere = typeof sessionId === "string" && sessionId !== "" ? guard.waitingBySession?.[sessionId] ?? 0 : 0;
+			const running = session?.running === true;
+			if (waitingHere === 0 && !(guard.paused && codex && running)) return null;
 			const reasons = guard.reasons.map((reason) => t(reason === "fiveHour" ? "guardReasonFiveHour" : reason === "sevenDay" ? "guardReasonSevenDay" : "guardReasonQuotaError"));
-			const waiting = guard.waiting > 0 ? `${t("dockWaiting")} ${guard.waiting}` : null;
+			const waiting = waitingHere > 0 ? `${t("dockWaiting")} ${String(waitingHere)}` : null;
 			const resumeAt = guard.resumeAt === null ? null : `${t("guardResumeAt")} ${new Date(guard.resumeAt).toLocaleTimeString()}`;
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
 				className: GuardBanner_module_css_default.banner,
@@ -2284,7 +2302,7 @@ window.__ModuleLoader__.load({
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives_client.Button, {
 						variant: "outline",
 						size: "sm",
-						disabled: busy !== null || guard.waiting === 0,
+						disabled: busy !== null || waitingHere === 0,
 						onClick: () => {
 							act("cancel");
 						},
@@ -2869,10 +2887,12 @@ window.__ModuleLoader__.load({
 					order: 30,
 					locale: NS,
 					label: () => t("guardTitle")
-				}, () => (0, react.createElement)(GuardBanner, {
+				}, (props) => (0, react.createElement)(GuardBanner, {
+					...props,
 					getApi,
 					t,
-					store
+					store,
+					getModelDirectories
 				})));
 				scoped.slots.inject("shell.overlay", () => scoped.slots.register({
 					name: "shell.overlay",

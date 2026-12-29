@@ -68,7 +68,7 @@ In the **Auto-resume after quota reset** section of the settings page, turn on t
 
 At **0%**, a reported remaining quota of 0 also pauses new requests, and a quota-exhaustion error returned by a model request (for example ChatGPT usage limit) triggers an additional pause; requests continue after the estimated reset time or when the quota recovers. Any refresh that commits a new host snapshot re-evaluates the guard immediately instead of waiting for its own timer. Settings live in `~/.dsh/codex-oauth-guard.json` (or `$DSH_HOME/codex-oauth-guard.json`) and contain only the switch and thresholds, never credentials.
 
-While paused, a banner above the conversation composer shows the pause reasons, the number of waiting requests and the expected resume time. **Cancel waiting** ends the currently held requests so you can send again later; **Resume now** releases held requests immediately and keeps the gate open until quota recovers above the thresholds.
+While paused, a banner appears above the composer only for a session that is actively running an `openai-codex` model or that has its own held requests. It matches the composer card width and is centered. It shows the pause reasons, this session's waiting count and the expected resume time. **Cancel waiting** ends only this session's held requests so you can send again later; **Resume now** releases all held requests immediately and keeps the gate open until quota recovers above the thresholds.
 
 ### Reset radar and forecast alerts
 

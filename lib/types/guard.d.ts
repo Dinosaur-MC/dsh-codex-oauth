@@ -104,8 +104,12 @@ export declare class QuotaGuard {
     refreshNow(): Promise<void>;
     /** Release the pause now and keep the gate open until quota recovers above thresholds. */
     resumeNow(): void;
-    /** Cancel requests currently waiting at the gate; returns how many were cancelled. */
-    cancelWaiting(): number;
+    /**
+     * Cancel requests currently waiting at the gate; returns how many were
+     * cancelled. When sessionId is given, only that session's waiters are
+     * cancelled; omitting it preserves the global cancel behavior.
+     */
+    cancelWaiting(sessionId?: string): number;
     /** Clear quota-driven state when the credential is removed. */
     onSignedOut(): void;
     /**

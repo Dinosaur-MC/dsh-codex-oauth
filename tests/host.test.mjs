@@ -159,7 +159,7 @@ test('the service exports exactly the Remote methods the client declares', async
   const { ctx, instance } = await harness()
   assert.deepEqual(
     remoteMethods(instance).map((marker) => marker.method),
-    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting', 'resetRadar', 'refreshResetRadar', 'setResetEnabled'],
+    ['status', 'signIn', 'answer', 'cancel', 'signOut', 'quota', 'cachedQuota', 'refreshQuota', 'setGuard', 'resumeGuard', 'cancelGuardWaiting', 'cancelGuardWaitingForSession', 'resetRadar', 'refreshResetRadar', 'setResetEnabled'],
   )
   assert.equal(instance.typertRemote.serviceKey, 'codexAuth')
   assert.equal(instance.typertRemote.namespace, 'codexAuth')
@@ -492,7 +492,7 @@ test('status reports the seams as ready once they arrive', async () => {
   assert.equal(status.attempt.phase, 'idle')
   assert.deepEqual(status.guard, {
     enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0,
-    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0, waitingBySession: {},
   })
   await ctx.fiber.dispose()
 })
@@ -668,6 +668,58 @@ test('cancelGuardWaiting ends held requests and resumeGuard releases them immedi
   assert.equal(third.value.reason.kind, 'stop')
   assert.equal(innerCalls, 2)
   assert.equal((await service.status()).guard.paused, false)
+})
+
+test('cancelGuardWaitingForSession cancels only that session\'s held requests', async (t) => {
+  // A dedicated home avoids inheriting an enabled guard from an earlier test.
+  const home = await mkdtemp(join(tmpdir(), 'codex-oauth-session-guard-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    const { ctx, service, credentials } = await harness()
+    t.after(() => ctx.fiber.dispose())
+    credentials.records.set(KEY, {
+      kind: 'grant',
+      payload: { type: 'oauth', access: 'test-only', accountId: 'acct-0123456789abcdef' },
+    })
+    const reset = Math.floor(Date.now() / 1000) + 3600
+    t.mock.method(globalThis, 'fetch', async () => Response.json({
+      rate_limit: {
+        primary_window: { used_percent: 98, limit_window_seconds: 18000, reset_at: reset },
+        secondary_window: { used_percent: 10, limit_window_seconds: 604800, reset_at: reset + 86400 },
+      },
+    }))
+    await service.setGuard(JSON.stringify({ enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0 }))
+    for (let i = 0; i < 100; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      if ((await service.status()).guard.paused) break
+    }
+    let innerCalls = 0
+    const inner = () => {
+      innerCalls += 1
+      return (async function* () { yield { type: 'finish', reason: { kind: 'stop' } } })()
+    }
+    const a = ctx.waterfall('llm/stream', { provider: 'openai-codex', sessionId: 'session-a' }, inner)[Symbol.asyncIterator]().next()
+    const b = ctx.waterfall('llm/stream', { provider: 'openai-codex', sessionId: 'session-b' }, inner)[Symbol.asyncIterator]().next()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    const held = (await service.status()).guard
+    assert.equal(held.waiting, 2)
+    assert.deepEqual(held.waitingBySession, { 'session-a': 1, 'session-b': 1 })
+    await assert.rejects(() => service.cancelGuardWaitingForSession('   '), /缺少会话标识/)
+    const cancelled = await service.cancelGuardWaitingForSession('session-a')
+    assert.equal(cancelled.guard.waiting, 1)
+    assert.deepEqual(cancelled.guard.waitingBySession, { 'session-b': 1 })
+    const ended = await a
+    assert.equal(ended.value.reason.kind, 'aborted')
+    assert.equal(innerCalls, 0)
+    await service.resumeGuard()
+    const released = await b
+    assert.equal(released.value.reason.kind, 'stop')
+    assert.equal(innerCalls, 1)
+  } finally {
+    process.env.DSH_HOME = previous
+    await rm(home, { recursive: true, force: true })
+  }
 })
 
 test('a sign-in carries the flow notice and question through to the caller', async () => {

@@ -174,6 +174,16 @@ records for DSH 0.2/0.3 and do not describe this build.
   `aria-expanded`/`aria-controls`; source icons use warning/error states; host
   setting errors are localized; English plurals and key parity are enforced by
   type; screenshots cover default-off settings and the full enabled card.
+- Fixed the auto-resume banner's width and scope after a user report: its CSS
+  now matches the composer card width (`--dsh-composer-card-max-width` and
+  `--dsh-composer-side-clearance`) and centers itself; the guard tracks
+  `waitingBySession`, exposes `waitingBySession` in the guard view, and adds
+  `cancelGuardWaitingForSession`. The banner mounts only when this session is
+  running with `openai-codex` while the gate is paused, or when this session
+  owns held requests; its waiting count and Cancel waiting action are scoped to
+  that session. The model check reuses the model-directory/projection helper
+  shared with the composer ring, and tests cover the CSS width rule, all
+  visibility cases and per-session waiter/cancel behavior.
 - Review follow-ups on `ee8c42d`: settings and conversation-banner status
   replies use a monotonic request sequence; a stale non-ready status reply
   cannot overwrite a newer ready quota; a forced client refresh during a
@@ -188,7 +198,7 @@ records for DSH 0.2/0.3 and do not describe this build.
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **158/158 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **162/162 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference, style-refresh and optional quota-color
   tests, the quota auto-resume gate's threshold/error/gate/persistence/UI
@@ -208,8 +218,9 @@ records for DSH 0.2/0.3 and do not describe this build.
   expiry, cache/force/backoff and AI HTML parsing tests, the disabled snapshot
   and reset-settings tests, the service aggregation/default-off/persistence and
   write-failure tests, the malformed-URL/allowlist/negative-badge/40-row-cap/
-  history-failure regressions, the retry/baseline/notice tests, and the
-  reset-card switch/table/toast render tests).
+  history-failure regressions, the retry/baseline/notice tests, the
+  reset-card switch/table/toast render tests, the guard-banner width rule, and
+  the per-session waiter/visibility/cancel tests).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
   `autoInstallPeers` false/true) plus two linked-checkout cold starts, all

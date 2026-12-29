@@ -10,18 +10,21 @@ import { unwrap, type CodexApi } from './api.ts'
 import type { MessageKey } from './locales.ts'
 import type { CodexQuota, GuardView } from '../wire.ts'
 import type { QuotaStore } from './quotaStore.ts'
+import { useIsCodexSession, type CodexSessionProps } from './modelDirectory.ts'
 import styles from './GuardBanner.module.css'
 
 const POLL_ACTIVE_MS = 2000
 const POLL_IDLE_MS = 5000
 
-export interface GuardBannerProps {
+export interface GuardBannerProps extends CodexSessionProps {
   readonly getApi: () => CodexApi | undefined
   readonly t: (key: MessageKey) => string
   readonly store: QuotaStore
+  readonly session?: { readonly running?: boolean }
 }
 
-export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElement | null {
+export function GuardBanner({ getApi, t, store, sessionId, session, useProjection, getModelDirectories }: GuardBannerProps): ReactElement | null {
+  const codex = useIsCodexSession({ sessionId, useProjection, getModelDirectories })
   const [guard, setGuard] = useState<GuardView | null>(null)
   const [busy, setBusy] = useState<'cancel' | 'resume' | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
@@ -71,7 +74,9 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
     setFailure(null)
     try {
       const next = action === 'cancel'
-        ? await api.cancelGuardWaiting()
+        ? (typeof sessionId === 'string' && sessionId !== '' && typeof api.cancelGuardWaitingForSession === 'function'
+          ? await api.cancelGuardWaitingForSession(sessionId)
+          : await api.cancelGuardWaiting())
         : await api.resumeGuard()
       const value = unwrap(next)
       seq.current += 1
@@ -86,13 +91,19 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
   }
 
   if (guard === null || !guard.enabled) return null
-  if (!guard.paused && guard.waiting === 0) return null
+  const waitingHere = typeof sessionId === 'string' && sessionId !== ''
+    ? (guard.waitingBySession?.[sessionId] ?? 0)
+    : 0
+  const running = session?.running === true
+  // Only the Session that is actively using openai-codex while the gate is
+  // paused, or whose own requests are suspended, gets the banner.
+  if (waitingHere === 0 && !(guard.paused && codex && running)) return null
   const reasons = guard.reasons.map((reason) => t(
     reason === 'fiveHour' ? 'guardReasonFiveHour'
       : reason === 'sevenDay' ? 'guardReasonSevenDay'
         : 'guardReasonQuotaError',
   ))
-  const waiting = guard.waiting > 0 ? `${t('dockWaiting')} ${guard.waiting}` : null
+  const waiting = waitingHere > 0 ? `${t('dockWaiting')} ${String(waitingHere)}` : null
   const resumeAt = guard.resumeAt === null
     ? null
     : `${t('guardResumeAt')} ${new Date(guard.resumeAt).toLocaleTimeString()}`
@@ -113,7 +124,7 @@ export function GuardBanner({ getApi, t, store }: GuardBannerProps): ReactElemen
       {failure !== null ? <div className={styles.error} role="alert">{failure}</div> : null}
     </div>
     <div className={styles.actions}>
-      <Button variant="outline" size="sm" disabled={busy !== null || guard.waiting === 0} onClick={() => { void act('cancel') }}>
+      <Button variant="outline" size="sm" disabled={busy !== null || waitingHere === 0} onClick={() => { void act('cancel') }}>
         {busy === 'cancel' ? t('working') : t('dockCancelWaiting')}
       </Button>
       <Button variant="primary" size="sm" disabled={busy !== null} onClick={() => { void act('resume') }}>

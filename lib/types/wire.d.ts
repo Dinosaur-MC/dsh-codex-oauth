@@ -42,6 +42,8 @@ export interface GuardView extends GuardConfig {
     readonly resumeAt: number | null;
     /** Requests currently held at the llm/stream gate for this pause. */
     readonly waiting: number;
+    /** Held request counts grouped by the Session that issued them. */
+    readonly waitingBySession: Readonly<Record<string, number>>;
 }
 /** A page (and optional code) the flow wants the human to act on. Never a secret. */
 export interface NoticeView {

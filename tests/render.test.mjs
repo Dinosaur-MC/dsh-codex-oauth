@@ -218,7 +218,7 @@ function status(overrides = {}) {
     attempt: { phase: 'idle', notice: null, prompt: null, error: null },
     guard: {
       enabled: false, fiveHourThreshold: 0, sevenDayThreshold: 0,
-      paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+      paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0, waitingBySession: {},
     },
     ...overrides,
   }
@@ -257,6 +257,7 @@ function apiReturning(value) {
     setGuard: async () => ({ ok: true, value: status() }),
     resumeGuard: async () => ({ ok: true, value: status() }),
     cancelGuardWaiting: async () => ({ ok: true, value: status() }),
+    cancelGuardWaitingForSession: async () => ({ ok: true, value: status() }),
   }
 }
 
@@ -273,6 +274,16 @@ async function quotaSlot(quota, services) {
     },
   })
 }
+
+test('the guard banner is constrained to the composer card width', async () => {
+  await loadFace()
+  const tag = document.head.querySelector('style[data-plugin-css="dsh-codex-oauth/GuardBanner.module.css"]')
+  assert.notEqual(tag, null)
+  const css = tag.textContent
+  assert.match(css, /--dsh-composer-card-max-width/)
+  assert.match(css, /--dsh-composer-side-clearance/)
+  assert.match(css, /margin:0 auto/)
+})
 
 test('reloading replaces stale settings styles without adding duplicate tags', async () => {
   await loadFace()
@@ -852,7 +863,7 @@ test('quota guard controls save the toggle and independent 5h/7d thresholds auto
     payloads.push(next)
     return { ok: true, value: status({ guard: {
       ...next,
-      paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1,
+      paused: true, reasons: ['fiveHour', 'sevenDay'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1, waitingBySession: {},
     } }) }
   }
   const view = await render(await mountCard(api))
@@ -897,26 +908,29 @@ test('quota guard controls save the toggle and independent 5h/7d thresholds auto
 test('the conversation banner reports a quota pause and offers cancel/resume actions', async () => {
   let current = status({ guard: {
     enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0,
-    paused: true, reasons: ['fiveHour'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1,
+    paused: true, reasons: ['fiveHour'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000, waiting: 1, waitingBySession: { s1: 1 },
   } })
   const calls = []
   const api = apiReturning(current)
   api.status = async () => ({ ok: true, value: current })
-  api.cancelGuardWaiting = async () => {
-    calls.push('cancel')
-    current = status({ guard: { ...current.guard, waiting: 0 } })
+  api.cancelGuardWaitingForSession = async (sessionId) => {
+    calls.push(`cancel:${sessionId}`)
+    current = status({ guard: { ...current.guard, waiting: 0, waitingBySession: {} } })
     return { ok: true, value: current }
   }
   api.resumeGuard = async () => {
     calls.push('resume')
-    current = status({ guard: { ...current.guard, paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0 } })
+    current = status({ guard: { ...current.guard, paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0, waitingBySession: {} } })
     return { ok: true, value: current }
   }
   const slots = await mountSlots(api)
   const entry = slots.find(({ options }) => options.name === 'conversation.input.dock')
   assert.notEqual(entry, undefined)
   assert.equal(entry.options.id, 'codex-oauth-resume')
-  const view = await render(entry.component({}))
+  const view = await render(entry.component({
+    sessionId: 's1', session: { running: true },
+    useProjection: (_key, select) => select({ next: { provider: 'openai-codex' } }),
+  }))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
   assert.match(view.text(), /guardTitle/)
   assert.match(view.text(), /dockPaused/)
@@ -930,13 +944,64 @@ test('the conversation banner reports a quota pause and offers cancel/resume act
   assert.equal(cancel.disabled, false)
   await view.click(cancel)
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  assert.deepEqual(calls, ['cancel'])
+  assert.deepEqual(calls, ['cancel:s1'])
   assert.equal(view.buttons().find((button) => button.textContent === 'dockCancelWaiting').disabled, true)
   assert.doesNotMatch(view.text(), /dockWaiting 1/)
   await view.click(view.buttons().find((button) => button.textContent === 'dockResumeNow'))
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-  assert.deepEqual(calls, ['cancel', 'resume'])
+  assert.deepEqual(calls, ['cancel:s1', 'resume'])
   assert.equal(view.text(), '')
+})
+
+test('the guard banner only appears for the running Codex session or one with held requests', async () => {
+  const makeGuard = (waitingBySession = {}) => status({ guard: {
+    enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 0,
+    paused: true, reasons: ['fiveHour'], pausedAt: Date.now(), resumeAt: Date.now() + 3_600_000,
+    waiting: Object.values(waitingBySession).reduce((sum, count) => sum + count, 0),
+    waitingBySession,
+  } })
+  let current = makeGuard()
+  const api = apiReturning(current)
+  api.status = async () => ({ ok: true, value: current })
+  const slots = await mountSlots(api)
+  const entry = slots.find(({ options }) => options.name === 'conversation.input.dock')
+  const codex = (_key, select) => select({ next: { provider: 'openai-codex' } })
+  const other = (_key, select) => select({ next: { provider: 'deepseek-official' } })
+  const mountBanner = async (props) => {
+    const view = await render(entry.component(props))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    return view
+  }
+
+  // Paused, but this session is idle on Codex: no banner.
+  let view = await mountBanner({ sessionId: 's1', session: { running: false }, useProjection: codex })
+  assert.equal(view.text(), '')
+  await view.update(null)
+
+  // Running on another provider: no banner even while the global gate is paused.
+  view = await mountBanner({ sessionId: 's1', session: { running: true }, useProjection: other })
+  assert.equal(view.text(), '')
+  await view.update(null)
+
+  // Running on openai-codex while paused: banner appears.
+  view = await mountBanner({ sessionId: 's1', session: { running: true }, useProjection: codex })
+  assert.match(view.text(), /guardTitle/)
+  await view.update(null)
+
+  // Another session has held requests, this one is idle: no banner.
+  current = makeGuard({ s2: 1 })
+  view = await mountBanner({ sessionId: 's1', session: { running: false }, useProjection: codex })
+  assert.equal(view.text(), '')
+  await view.update(null)
+
+  // This session has held requests (even if idle or its selection changed): shown with its own count.
+  current = makeGuard({ s1: 2 })
+  view = await mountBanner({ sessionId: 's1', session: { running: false }, useProjection: other })
+  assert.match(view.text(), /guardTitle/)
+  assert.match(view.text(), /dockWaiting 2/)
+  const cancel = view.buttons().find((button) => button.textContent === 'dockCancelWaiting')
+  assert.equal(cancel.disabled, false)
+  await view.update(null)
 })
 
 test('a select prompt renders as choices rather than a text field', async () => {
@@ -1345,7 +1410,7 @@ test('a stale status reply cannot roll a ready quota back to a non-ready state',
   const pendingStatus = Promise.withResolvers()
   const guard = {
     enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
-    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0, waitingBySession: {},
   }
   const base = status({ signedIn: true, guard })
   const ready = { state: 'ready', checkedAt: Date.now(), windows: [
@@ -1384,7 +1449,7 @@ test('a stale guard poll cannot revert a newer saved guard setting', async (t) =
   const pendingStatus = Promise.withResolvers()
   const enabledGuard = {
     enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0,
-    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+    paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0, waitingBySession: {},
   }
   const current = status({ guard: enabledGuard })
   let statusCalls = 0
@@ -1397,7 +1462,7 @@ test('a stale guard poll cannot revert a newer saved guard setting', async (t) =
   api.setGuard = async (payload) => {
     const next = JSON.parse(payload)
     return { ok: true, value: status({ guard: {
-      ...next, paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0,
+      ...next, paused: false, reasons: [], pausedAt: null, resumeAt: null, waiting: 0, waitingBySession: {},
     } }) }
   }
   const card = await render(await mountCard(api))

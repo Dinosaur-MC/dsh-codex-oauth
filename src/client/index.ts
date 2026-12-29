@@ -49,7 +49,7 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { CONTRIBUTION, NAMESPACE, unwrap, type CodexApi } from './api.ts'
 import { CodexQuotaButton, type ComposerProps } from './CodexQuotaButton.tsx'
 import { CodexSignIn, REQUIRED_PRIMITIVES } from './CodexSignIn.tsx'
-import { GuardBanner } from './GuardBanner.tsx'
+import { GuardBanner, type GuardBannerProps } from './GuardBanner.tsx'
 import { createQuotaStore } from './quotaStore.ts'
 import { createResetStore } from './resetStore.ts'
 import { ResetToast } from './ResetToast.tsx'
@@ -190,7 +190,9 @@ export function apply(ctx: ClientContext): void {
     })))
     scoped.slots.inject(DOCK, () => scoped.slots.register({
       name: DOCK, id: 'codex-oauth-resume', order: 30, locale: NS, label: () => t('guardTitle'),
-    }, () => createElement(GuardBanner, { getApi, t, store })))
+    }, (props: Omit<GuardBannerProps, 'getApi' | 't' | 'store' | 'getModelDirectories'>) => createElement(GuardBanner, {
+      ...props, getApi, t, store, getModelDirectories,
+    })))
     scoped.slots.inject('shell.overlay', () => scoped.slots.register({
       name: 'shell.overlay', id: 'codex-oauth-reset-toast', order: 40, locale: NS, label: () => t('resetToastPrefix'),
     }, () => createElement(ResetToast, { store: resetStore, t })))

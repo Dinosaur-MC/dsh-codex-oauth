@@ -540,6 +540,14 @@ export class CodexAuthService extends TypertRemoteService {
     return this.status()
   }
 
+  /** Cancel only the Codex requests held for one Session. */
+  @Remote
+  async cancelGuardWaitingForSession(sessionId: string): Promise<CodexStatus> {
+    if (typeof sessionId !== 'string' || sessionId.trim() === '') throw new Error('缺少会话标识')
+    this.guard.cancelWaiting(sessionId)
+    return this.status()
+  }
+
   /**
    * Aggregated community reset history and next-reset predictions. While the
    * persisted switch is off this returns immediately without network I/O.

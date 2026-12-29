@@ -113,6 +113,8 @@ export declare class CodexAuthService extends TypertRemoteService {
     resumeGuard(): Promise<CodexStatus>;
     /** Cancel Codex requests currently waiting at the quota gate. */
     cancelGuardWaiting(): Promise<CodexStatus>;
+    /** Cancel only the Codex requests held for one Session. */
+    cancelGuardWaitingForSession(sessionId: string): Promise<CodexStatus>;
     /**
      * Aggregated community reset history and next-reset predictions. While the
      * persisted switch is off this returns immediately without network I/O.

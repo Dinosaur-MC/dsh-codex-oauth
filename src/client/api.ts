@@ -172,6 +172,8 @@ export const CONTRIBUTION: RemoteContribution = Object.freeze({
     unary('setGuard', ['payload']),
     unary('resumeGuard'),
     unary('cancelGuardWaiting'),
+    // `sessionId` is `cancelGuardWaitingForSession`'s parameter name on the host.
+    unary('cancelGuardWaitingForSession', ['sessionId']),
     unary('resetRadar'),
     unary('refreshResetRadar'),
     // `payload` is `setResetEnabled`'s parameter name on the host (a JSON string).
@@ -192,6 +194,7 @@ export interface CodexApi {
   setGuard(payload: string): Promise<RemoteResponse<CodexStatus>>
   resumeGuard(): Promise<RemoteResponse<CodexStatus>>
   cancelGuardWaiting(): Promise<RemoteResponse<CodexStatus>>
+  cancelGuardWaitingForSession(sessionId: string): Promise<RemoteResponse<CodexStatus>>
   resetRadar(): Promise<RemoteResponse<ResetRadar>>
   refreshResetRadar(): Promise<RemoteResponse<ResetRadar>>
   setResetEnabled(payload: string): Promise<RemoteResponse<ResetRadar>>
