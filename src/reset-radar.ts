@@ -678,9 +678,12 @@ export class ResetRadarReader {
 
   /**
    * Cache-first read. A cached snapshot is returned immediately; when due, a
-   * background refresh updates the cache for the next read. A forced manual
-   * read waits for fresh data unless the manual interval rejects it, in which
-   * case the cached snapshot is returned.
+   * background refresh updates the cache for the next read. A cold cache (no
+   * entries yet) also returns the empty snapshot immediately and refreshes in
+   * the background, so the first settings-card open never blocks on a full
+   * round of endpoint timeouts. A forced manual read waits for fresh data
+   * unless the manual interval rejects it, in which case the cached snapshot
+   * is returned.
    */
   async read(options: ResetRadarReadOptions = {}): Promise<ResetRadar> {
     const now = this.now()
@@ -701,7 +704,11 @@ export class ResetRadarReader {
     if (this.endpoints.size === 0) {
       const due = this.lastAttemptAt === null || now - this.lastAttemptAt >= RESET_TTL_MS
       if (!due) return this.snapshotNow(now)
-      return this.startRefresh(now)
+      // Cold cache: do not block the caller on a full refresh round (each
+      // endpoint can take several timed-out attempts). Return the empty
+      // snapshot now and refresh in the background, like the warm path.
+      void this.startRefresh(now).catch(() => {})
+      return { ...this.snapshotNow(now), refreshing: true }
     }
     const current = this.snapshotNow(now)
     if (this.autoRefreshDue(now, current)) {
@@ -778,7 +785,7 @@ export class ResetRadarReader {
     try {
       saveResetCache({ endpoints }, this.cacheHome)
     } catch (error) {
-      console.warn('[dsh-codex-oauth] could not persist reset radar cache', error)
+      console.warn('[dsh-codex-oauth] could not persist reset radar cache:', error instanceof Error ? error.message : String(error))
     }
   }
 

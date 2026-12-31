@@ -40,6 +40,8 @@ const RESET_MARGIN_MS = 1_000
 const RESET_DUE_RETRY_MS = 10_000
 /** Safety-net interval for a refresh deferred while a Codex call is in flight. */
 const IN_FLIGHT_RETRY_MS = 1_000
+/** Max lifetime of an in-flight stream before the watchdog force-settles it. */
+export const IN_FLIGHT_MAX_MS = 10 * 60_000
 const FIVE_HOUR_SECONDS = 18_000
 const SEVEN_DAY_SECONDS = 604_800
 
@@ -249,6 +251,8 @@ export class QuotaGuard {
   private lastCodexActivityAt = 0
   /** Wrapped Codex streams that started and have not reached a terminal outcome. */
   private inFlightStreams = 0
+  /** Start times and settle handles of in-flight streams, for the max-lifetime watchdog. */
+  private readonly inFlight: Array<{ readonly startedAt: number; readonly settle: () => void }> = []
 
   /**
    * @param readQuota - reads the latest quota snapshot (the service's shared QuotaReader);
@@ -279,6 +283,7 @@ export class QuotaGuard {
       this.nextPauseCheckAt = 0
       this.lastCodexActivityAt = 0
       this.inFlightStreams = 0
+      this.inFlight.length = 0
       this.refreshToken += 1
       this.clearTimer()
       const hadPause = this.pause !== null
@@ -383,6 +388,8 @@ export class QuotaGuard {
     this.quota = null
     this.errorPauseUntil = null
     this.lastCodexActivityAt = 0
+    this.inFlightStreams = 0
+    this.inFlight.length = 0
     this.refreshToken += 1
     this.cancelWaiting()
     this.evaluate(Date.now())
@@ -422,7 +429,10 @@ export class QuotaGuard {
     // threshold: the snapshot is stale, or the error names something the
     // patterns do not recognize. Re-read now, forced past the TTL (the shared
     // reader still applies its minimum-force interval and cooldowns). A
-    // snapshot that already shows exhaustion needs no extra read.
+    // snapshot that already shows exhaustion needs no extra read. This forced
+    // read is deliberately NOT deferred by in-flight streams: the failure
+    // usually arrives while its own stream is still counted in flight, and the
+    // gate must reflect the real account state before the next request.
     if (recognized || this.cacheClearsThresholds(now)) void this.refresh(true)
   }
 
@@ -469,12 +479,22 @@ export class QuotaGuard {
     // until it reaches a terminal outcome; due refreshes defer until then.
     let started = false
     let settled = false
+    let inFlightEntry: { readonly startedAt: number; readonly settle: () => void } | null = null
     const settle = (): void => {
       if (!started || settled) return
       settled = true
+      if (signal !== undefined) signal.removeEventListener('abort', onAborted)
+      if (inFlightEntry !== null) {
+        const index = this.inFlight.indexOf(inFlightEntry)
+        if (index !== -1) this.inFlight.splice(index, 1)
+        inFlightEntry = null
+      }
       this.inFlightStreams = Math.max(0, this.inFlightStreams - 1)
       if (this.inFlightStreams === 0) this.onStreamsSettled()
     }
+    // An aborted request settles the stream even when the consumer abandons
+    // its iterator without calling return()/throw().
+    const onAborted = (): void => { settle() }
     const getInner = (): Promise<AsyncIterable<unknown>> => {
       if (inner === null) {
         inner = this.waitForOpen(signal, sessionId).then((outcome) => {
@@ -483,6 +503,14 @@ export class QuotaGuard {
             const stream = next()
             started = true
             this.inFlightStreams += 1
+            const entry = { startedAt: Date.now(), settle }
+            inFlightEntry = entry
+            this.inFlight.push(entry)
+            if (signal !== undefined) {
+              signal.addEventListener('abort', onAborted, { once: true })
+              // The signal may already be aborted between the wait and now.
+              if (signal.aborted === true) onAborted()
+            }
             return stream
           } catch (error) {
             this.noteFailure(error)
@@ -569,6 +597,7 @@ export class QuotaGuard {
     this.errorPauseUntil = null
     this.lastCodexActivityAt = 0
     this.inFlightStreams = 0
+    this.inFlight.length = 0
     this.refreshToken += 1
     this.wake('open')
   }
@@ -758,8 +787,9 @@ export class QuotaGuard {
   /**
    * Re-arm a short retry after a refresh was deferred while Codex calls were
    * in flight. The stream terminal handlers retry immediately when the last
-   * call completes; this timer is only a safety net for a consumer that
-   * abandons its iterator without settling it.
+   * call completes; this timer is a safety net that re-checks the due refresh
+   * and lets reapStaleStreams reclaim a stream whose consumer abandoned its
+   * iterator without settling it.
    */
   private scheduleInFlightRetry(): void {
     this.clearTimer()
@@ -769,6 +799,20 @@ export class QuotaGuard {
     }, IN_FLIGHT_RETRY_MS)
     const handle = this.timer as unknown as { unref?: () => void }
     handle.unref?.()
+  }
+
+  /**
+   * Force-settle in-flight streams that exceeded the max lifetime. A consumer
+   * that abandons its iterator without calling return()/throw() and without
+   * aborting would otherwise pin the in-flight count forever and defer every
+   * TTL-driven refresh; the watchdog reclaims those streams so the guard stops
+   * acting on a stale snapshot.
+   */
+  private reapStaleStreams(now: number): void {
+    if (this.inFlight.length === 0) return
+    for (const entry of [...this.inFlight]) {
+      if (now - entry.startedAt > IN_FLIGHT_MAX_MS) entry.settle()
+    }
   }
 
   private clearTimer(): void {
@@ -782,6 +826,7 @@ export class QuotaGuard {
     if (this.disposed) return
     const now = Date.now()
     this.evaluate(now)
+    this.reapStaleStreams(now)
     if (!this.config.enabled) return
     const pause = this.pause
     const pauseDue = pause !== null && (pause.resumeAt === null || pause.resumeAt <= now)
@@ -790,8 +835,8 @@ export class QuotaGuard {
       if (this.inFlightStreams > 0) {
         // Never read quota while a Codex call is still running: the result
         // cannot influence the call in flight. The terminal handler retries
-        // when the last call completes; this safety net also covers a
-        // consumer that abandons its iterator.
+        // when the last call completes; this safety net re-checks and lets
+        // reapStaleStreams reclaim a stream whose consumer abandoned it.
         this.scheduleInFlightRetry()
         return
       }

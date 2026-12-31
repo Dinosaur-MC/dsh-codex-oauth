@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import {
   GUARD_DEFAULTS, GUARD_FILE, QuotaGuard, isQuotaExhaustionFailure,
   loadGuardConfig, parseGuardConfig, resetMinutesFromMessage, saveGuardConfig, windowMatches,
-  ACTIVE_TTL_MS, ACTIVITY_WINDOW_MS,
+  ACTIVE_TTL_MS, ACTIVITY_WINDOW_MS, IN_FLIGHT_MAX_MS,
 } from '../lib/guard.js'
 
 const ACTIVITY_WINDOW_EXPECTED_MS = 10_000
@@ -889,4 +889,62 @@ test('waiting requests are reported and cancelled per session', async (t) => {
   assert.equal(view.waiting, 0)
   assert.deepEqual(view.waitingBySession, {})
   assert.equal(innerCalls, 0)
+})
+
+test('an abandoned in-flight stream is reclaimed by the watchdog so refreshes resume', async (t) => {
+  const start = 3_600_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(90, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  try {
+    await guard.refreshNow()
+    const iterator = guard.wrap({ provider: 'openai-codex' }, () => streamText('abandoned'))[Symbol.asyncIterator]()
+    assert.equal((await iterator.next()).value.text, 'abandoned')
+    // The consumer abandons the iterator: no further next(), no return()/throw(),
+    // no abort. A due refresh stays deferred while the stream is within its max
+    // lifetime (the count is still a legitimate in-flight call).
+    t.mock.timers.tick(5 * 60_000 + 1)
+    await flush()
+    await flush()
+    assert.equal(reads, 1)
+    // Past the max lifetime the watchdog force-settles the abandoned stream and
+    // the deferred refresh finally runs, so the guard stops acting on a stale
+    // snapshot.
+    t.mock.timers.tick(IN_FLIGHT_MAX_MS + 1)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('an aborted request settles its in-flight stream so refreshes are not deferred', async (t) => {
+  const start = 3_600_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(90, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  try {
+    await guard.refreshNow()
+    const controller = new AbortController()
+    const iterator = guard.wrap({ provider: 'openai-codex', signal: controller.signal }, () => streamText('abortable'))[Symbol.asyncIterator]()
+    assert.equal((await iterator.next()).value.text, 'abortable')
+    // The consumer abandons the iterator but aborts the request: the abort
+    // listener settles the stream even though return()/throw() never run, so a
+    // due refresh is not deferred forever.
+    controller.abort()
+    await flush()
+    t.mock.timers.tick(5 * 60_000 + 1)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
 })

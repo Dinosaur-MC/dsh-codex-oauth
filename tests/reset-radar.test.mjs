@@ -283,6 +283,7 @@ test('a failed history subrequest is visible on an otherwise reachable source', 
     now: () => NOW,
     retryDelayMs: 0,
   })
+  await reader.read()
   const radar = await reader.read()
   assert.equal(radar.state, 'ready')
   assert.equal(radar.sources[0].ok, true)
@@ -322,6 +323,7 @@ test('ResetRadarReader caches and refreshes in the background after the active i
   let clock = NOW
   const counts = {}
   const reader = new ResetRadarReader({ fetchImpl: readerFetch(counts), now: () => clock, retryDelayMs: 0 })
+  await reader.read()
   const first = await reader.read()
   assert.equal(first.state, 'ready')
   assert.equal(first.predictions.length, 3)
@@ -356,6 +358,7 @@ test('ResetRadarReader waits five minutes between automatic refreshes with no pr
   const reader = new ResetRadarReader({
     fetchImpl: readerFetch(counts, { calm: true }), now: () => clock, retryDelayMs: 0,
   })
+  await reader.read()
   const first = await reader.read()
   assert.equal(first.state, 'ready')
   assert.equal(first.predictions.length, 0)
@@ -379,6 +382,7 @@ test('manual refresh respects the force interval and the 10 RPM per-endpoint cap
   const reader = new ResetRadarReader({
     fetchImpl: readerFetch(counts, { calm: true }), now: () => clock, retryDelayMs: 0,
   })
+  await reader.read()
   await reader.read()
   assert.equal(counts.tiboStatus, 1)
   // The manual gate spaces refreshes by 6 seconds: 10 in any rolling minute.
@@ -405,6 +409,7 @@ test('ResetRadarReader retries transient failures a bounded number of times', as
   const reader = new ResetRadarReader({
     fetchImpl: readerFetch(counts, { failAll: true }), now: () => clock, retryDelayMs: 0,
   })
+  await reader.read()
   const first = await reader.read()
   assert.equal(first.state, 'unavailable')
   assert.deepEqual(first.sources.map((source) => source.problem), ['HTTP 503', 'HTTP 503', 'HTTP 503'])
@@ -418,6 +423,7 @@ test('ResetRadarReader retries transient failures a bounded number of times', as
   assert.equal(counts.tiboStatus, attempts)
   // After the idle interval one more bounded round runs.
   clock += RESET_TTL_MS - 10_000
+  await reader.read()
   await reader.read()
   assert.equal(counts.tiboStatus, attempts * 2)
   // A transient failure on the first attempt recovers on retry.
@@ -436,6 +442,7 @@ test('ResetRadarReader retries transient failures a bounded number of times', as
     now: () => clock,
     retryDelayMs: 0,
   })
+  await recovered.read()
   const ok = await recovered.read()
   assert.equal(ok.state, 'ready')
   assert.equal(ok.sources[0].ok, true)
@@ -452,6 +459,7 @@ test('ResetRadarReader retries transient failures a bounded number of times', as
     now: () => clock,
     retryDelayMs: 0,
   })
+  await noRetry.read()
   const missing = await noRetry.read()
   assert.equal(missing.state, 'unavailable')
   assert.equal(notFound.tiboStatus, 1)
@@ -474,6 +482,7 @@ test('a timeout while reading a JSON body is reported as timeout, not invalid JS
     now: () => NOW,
     retryDelayMs: 0,
   })
+  await reader.read()
   const timedOut = await reader.read()
   assert.equal(timedOut.sources[0].problem, 'timeout')
   assert.equal(counts.tiboStatus, RESET_MAX_RETRIES + 1)
@@ -494,6 +503,7 @@ test('a timeout while reading a JSON body is reported as timeout, not invalid JS
     now: () => NOW,
     retryDelayMs: 0,
   })
+  await invalid.read()
   const brokenJson = await invalid.read()
   assert.equal(brokenJson.sources[0].problem, 'invalid JSON')
   assert.equal(invalidCounts.tiboStatus, RESET_MAX_RETRIES + 1)
@@ -510,6 +520,7 @@ test('the persisted cache is served immediately and survives a failed refresh fo
       fetchImpl: async (input, init) => offline ? new Response('down', { status: 503 }) : online(input, init),
       now: () => clock, cacheHome: home, retryDelayMs: 0,
     })
+    await reader.read()
     const first = await reader.read()
     assert.equal(first.state, 'ready')
     assert.equal(first.history.length, 3)
@@ -543,6 +554,7 @@ test('the persisted cache is served immediately and survives a failed refresh fo
       fetchImpl: async () => new Response('down', { status: 503 }),
       now: () => clock, cacheHome: home, retryDelayMs: 0,
     })
+    await expired.read()
     const gone = await expired.read()
     assert.equal(gone.state, 'unavailable')
     assert.equal(gone.history.length, 0)

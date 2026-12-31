@@ -11,6 +11,8 @@ export declare const ACTIVE_REFRESH_MS = 60000;
 export declare const ACTIVITY_WINDOW_MS = 10000;
 /** Remaining-percentage margin that counts as "near" a configured threshold. */
 export declare const NEAR_THRESHOLD_MARGIN = 10;
+/** Max lifetime of an in-flight stream before the watchdog force-settles it. */
+export declare const IN_FLIGHT_MAX_MS: number;
 /**
  * Validate one guard-config payload, as sent over Remote or read from disk.
  * @param value - the candidate object.
@@ -80,6 +82,8 @@ export declare class QuotaGuard {
     private lastCodexActivityAt;
     /** Wrapped Codex streams that started and have not reached a terminal outcome. */
     private inFlightStreams;
+    /** Start times and settle handles of in-flight streams, for the max-lifetime watchdog. */
+    private readonly inFlight;
     /**
      * @param readQuota - reads the latest quota snapshot (the service's shared QuotaReader);
      * a forced read bypasses the source TTL while keeping its rate gates.
@@ -179,10 +183,19 @@ export declare class QuotaGuard {
     /**
      * Re-arm a short retry after a refresh was deferred while Codex calls were
      * in flight. The stream terminal handlers retry immediately when the last
-     * call completes; this timer is only a safety net for a consumer that
-     * abandons its iterator without settling it.
+     * call completes; this timer is a safety net that re-checks the due refresh
+     * and lets reapStaleStreams reclaim a stream whose consumer abandoned its
+     * iterator without settling it.
      */
     private scheduleInFlightRetry;
+    /**
+     * Force-settle in-flight streams that exceeded the max lifetime. A consumer
+     * that abandons its iterator without calling return()/throw() and without
+     * aborting would otherwise pin the in-flight count forever and defer every
+     * TTL-driven refresh; the watchdog reclaims those streams so the guard stops
+     * acting on a stale snapshot.
+     */
+    private reapStaleStreams;
     private clearTimer;
     private tick;
     private cancelledStream;

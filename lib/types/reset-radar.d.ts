@@ -109,9 +109,12 @@ export declare class ResetRadarReader {
     snapshot(): ResetRadar | undefined;
     /**
      * Cache-first read. A cached snapshot is returned immediately; when due, a
-     * background refresh updates the cache for the next read. A forced manual
-     * read waits for fresh data unless the manual interval rejects it, in which
-     * case the cached snapshot is returned.
+     * background refresh updates the cache for the next read. A cold cache (no
+     * entries yet) also returns the empty snapshot immediately and refreshes in
+     * the background, so the first settings-card open never blocks on a full
+     * round of endpoint timeouts. A forced manual read waits for fresh data
+     * unless the manual interval rejects it, in which case the cached snapshot
+     * is returned.
      */
     read(options?: ResetRadarReadOptions): Promise<ResetRadar>;
     private ensureCacheLoaded;

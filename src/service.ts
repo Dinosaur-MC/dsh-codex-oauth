@@ -525,7 +525,7 @@ export class CodexAuthService extends TypertRemoteService {
     try {
       saveGuardConfig(parsed)
     } catch (error) {
-      console.warn('[dsh-codex-oauth] could not persist quota guard settings', error)
+      console.warn('[dsh-codex-oauth] could not persist quota guard settings:', error instanceof Error ? error.message : String(error))
       throw new Error('自动接续设置保存失败，请检查 DSH 配置目录是否可写')
     }
     this.guard.configure(parsed)
@@ -591,7 +591,7 @@ export class CodexAuthService extends TypertRemoteService {
     try {
       saveResetSettings(parsed)
     } catch (error) {
-      console.warn('[dsh-codex-oauth] could not persist reset radar settings', error)
+      console.warn('[dsh-codex-oauth] could not persist reset radar settings:', error instanceof Error ? error.message : String(error))
       throw new Error('重置动态设置保存失败，请检查 DSH 配置目录是否可写')
     }
     const wasEnabled = this.resetSettings.enabled
