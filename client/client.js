@@ -574,6 +574,7 @@ window.__ModuleLoader__.load({
 		* @module dsh-codex-oauth/client/resetStore
 		*/
 		const POLL_MS$1 = 3e4;
+		const BACKGROUND_SETTLE_MS = 1500;
 		const RETRY_BASE_MS = 5e3;
 		const RETRY_MAX_MS = 6e4;
 		const NOTIFY_KEY = "dsh-codex-oauth.resetNotify";
@@ -668,9 +669,10 @@ window.__ModuleLoader__.load({
 					return;
 				}
 				if (snapshot.radar.enabled !== true) return;
+				const delay = snapshot.radar.refreshing === true ? BACKGROUND_SETTLE_MS : POLL_MS$1;
 				timer = setTimeout(() => {
 					refresh();
-				}, POLL_MS$1);
+				}, delay);
 			}
 			async function refresh(force = false) {
 				if (!listeners.size) return;

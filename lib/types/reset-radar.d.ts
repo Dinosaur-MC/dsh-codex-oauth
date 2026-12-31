@@ -14,13 +14,19 @@
  * @module dsh-codex-oauth/reset-radar
  */
 import type { ResetEvent, ResetPrediction, ResetSourceId, ResetRadar } from './wire.ts';
-/** How long a successful aggregation is reused before another upstream read. */
-export declare const RESET_TTL_MS = 60000;
-/** Minimum gap between two forced reads. */
-export declare const RESET_MIN_FORCE_MS = 15000;
-/** First retry delay when every source fails; doubles up to the ceiling. */
-export declare const RESET_FAILURE_BACKOFF_MS = 30000;
-export declare const RESET_MAX_BACKOFF_MS: number;
+export { RESET_CACHE_FILE, RESET_CACHE_TTL_MS } from './reset-cache.ts';
+/** Automatic refresh interval when there is no active reset prediction. */
+export declare const RESET_TTL_MS: number;
+/** Automatic refresh while a prediction exists and may still change: once per hour per endpoint. */
+export declare const RESET_ACTIVE_TTL_MS: number;
+/** Minimum gap between two manual refreshes (10 per minute per endpoint). */
+export declare const RESET_MIN_FORCE_MS = 6000;
+/** Hard per-endpoint cap over a rolling minute, including retries. */
+export declare const RESET_ENDPOINT_RPM = 10;
+export declare const RESET_RATE_WINDOW_MS = 60000;
+/** Automatic retries of one failed endpoint within a refresh round. */
+export declare const RESET_MAX_RETRIES = 2;
+export declare const RESET_RETRY_BASE_MS = 1000;
 /** Per-request deadline. */
 export declare const RESET_REQUEST_TIMEOUT_MS = 8000;
 /** Maximum history rows kept in one snapshot. */
@@ -62,29 +68,63 @@ export declare function disabledResetRadar(now?: number): ResetRadar;
 export interface ResetRadarReaderOptions {
     readonly fetchImpl?: typeof fetch | undefined;
     readonly now?: (() => number) | undefined;
+    /** Directory of the persisted 30-day cache; omitted disables persistence. */
+    readonly cacheHome?: string | undefined;
+    /** Base retry delay after a transient failure; doubles per attempt. */
+    readonly retryDelayMs?: number | undefined;
+    readonly sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined;
 }
 export interface ResetRadarReadOptions {
     readonly force?: boolean | undefined;
 }
-/** Host-side cached aggregator with single-flight, force interval and failure backoff. */
+/**
+ * Host-side cached aggregator: cache-first reads with background refresh,
+ * a 30-day persisted payload cache, per-endpoint rate limiting, bounded
+ * retries and a single flight per refresh.
+ */
 export declare class ResetRadarReader {
     private readonly fetchImpl;
     private readonly now;
+    private readonly cacheHome;
+    private readonly retryDelayMs;
+    private readonly sleepImpl;
+    private readonly endpoints;
+    private readonly endpointProblems;
+    private readonly requestTimes;
     private pending;
     private value;
+    private cacheLoaded;
     private lastAttemptAt;
-    private retryAt;
-    private failures;
+    private lastManualAt;
+    private generation;
     constructor(options?: ResetRadarReaderOptions);
-    /** Abort an in-flight refresh and drop the cached snapshot (dispose). */
-    invalidate(): void;
-    /** Latest snapshot without starting a read. */
+    /**
+     * Abort an in-flight refresh and drop in-memory state. The persisted cache
+     * is kept on plugin shutdown and removed only when the user disables the feature.
+     */
+    invalidate(options?: {
+        readonly clearCache?: boolean;
+    }): void;
+    /** Latest snapshot built in this process without starting a read. */
     snapshot(): ResetRadar | undefined;
-    /** Read the cached snapshot or refresh it under the shared TTL/backoff rules. */
+    /**
+     * Cache-first read. A cached snapshot is returned immediately; when due, a
+     * background refresh updates the cache for the next read. A forced manual
+     * read waits for fresh data unless the manual interval rejects it, in which
+     * case the cached snapshot is returned.
+     */
     read(options?: ResetRadarReadOptions): Promise<ResetRadar>;
-    private unavailable;
+    private ensureCacheLoaded;
+    private pruneExpired;
+    private autoRefreshDue;
+    private startRefresh;
+    private refreshRound;
+    private persist;
+    private allowRequest;
+    private fetchWithRetry;
     private json;
     private html;
-    private request;
+    private sourceFetchedAt;
+    private sourceProblems;
+    private snapshotNow;
 }
-export {};

@@ -69,7 +69,26 @@ test('window matching and quota-error recognition distinguish real exhaustion fr
   }), true)
   assert.equal(isQuotaExhaustionFailure(new Error('usage_limit_reached')), true)
   assert.equal(isQuotaExhaustionFailure(new Error('insufficient_quota')), true)
+  // The production Codex error the strict patterns used to miss: filler words
+  // between the noun and the verb, and a retry hint in the same sentence.
+  assert.equal(isQuotaExhaustionFailure({
+    code: 'PI_AI_ERROR',
+    message: 'Codex error: The usage limit has been reached',
+  }), true)
+  assert.equal(isQuotaExhaustionFailure({
+    code: 'PI_AI_ERROR',
+    message: 'The usage limit has been reached. Try again in 12 min.',
+  }), true)
+  assert.equal(isQuotaExhaustionFailure(new Error("You've hit your usage limit")), true)
+  assert.equal(isQuotaExhaustionFailure(new Error('You have reached your quota for this period')), true)
+  assert.equal(isQuotaExhaustionFailure(new Error('You are out of quota')), true)
+  assert.equal(isQuotaExhaustionFailure({ code: 'USAGE_LIMIT_REACHED', message: '' }), true)
+  // Negations must not read as exhaustion; transient rate limits stay open.
+  assert.equal(isQuotaExhaustionFailure(new Error('The quota has not been reached')), false)
+  assert.equal(isQuotaExhaustionFailure(new Error('Your quota was not exceeded')), false)
+  assert.equal(isQuotaExhaustionFailure({ code: 'RATE_LIMIT', message: 'Rate limit reached, try again later' }), false)
   assert.equal(resetMinutesFromMessage('You have hit your ChatGPT usage limit. Try again in ~12 min.'), 12)
+  assert.equal(resetMinutesFromMessage('The usage limit has been reached. Try again in 12 min.'), 12)
   assert.equal(resetMinutesFromMessage('Try again in 2 hours.'), 120)
   assert.equal(resetMinutesFromMessage('something else'), undefined)
 })
@@ -440,6 +459,9 @@ test('active Codex work near a threshold shortens the quota TTL', async (t) => {
     const iterator = wrapped[Symbol.asyncIterator]()
     assert.equal((await iterator.next()).value.text, 'work')
     assert.equal(guard.quotaTtlMs(), ACTIVE_TTL_MS)
+    // The timer-driven refresh may only run once the call has completed.
+    assert.equal((await iterator.next()).value.reason.kind, 'stop')
+    assert.equal((await iterator.next()).done, true)
     t.mock.timers.tick(ACTIVE_TTL_MS - 1)
     await flush()
     assert.equal(reads, 1)
@@ -452,7 +474,72 @@ test('active Codex work near a threshold shortens the quota TTL', async (t) => {
   }
 })
 
-test('active Codex work away from thresholds keeps the normal TTL', async (t) => {
+test('a due quota refresh is deferred while a Codex call runs and retried when it completes', async (t) => {
+  const start = 3_500_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(90, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  try {
+    await guard.refreshNow()
+    assert.equal(reads, 1)
+    const iterator = guard.wrap({ provider: 'openai-codex' }, () => streamText('working'))[Symbol.asyncIterator]()
+    assert.equal((await iterator.next()).value.text, 'working')
+    // The snapshot goes past its active TTL while the call is still running;
+    // the timer-driven refresh must not read quota mid-call.
+    t.mock.timers.tick(5 * 60_000 + 1)
+    await flush()
+    await flush()
+    assert.equal(reads, 1)
+    // Completing the call is the moment the deferred refresh is retried.
+    assert.equal((await iterator.next()).value.reason.kind, 'stop')
+    assert.equal((await iterator.next()).done, true)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a deferred refresh waits until every in-flight Codex call has completed', async (t) => {
+  const start = 3_600_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(90, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 5, sevenDayThreshold: 10 })
+  try {
+    await guard.refreshNow()
+    const first = guard.wrap({ provider: 'openai-codex' }, () => streamText('one'))[Symbol.asyncIterator]()
+    const second = guard.wrap({ provider: 'openai-codex' }, () => streamText('two'))[Symbol.asyncIterator]()
+    assert.equal((await first.next()).value.text, 'one')
+    assert.equal((await second.next()).value.text, 'two')
+    t.mock.timers.tick(5 * 60_000 + 1)
+    await flush()
+    await flush()
+    assert.equal(reads, 1)
+    // One call completed while the other still runs: still no upstream read.
+    assert.equal((await first.next()).value.reason.kind, 'stop')
+    assert.equal((await first.next()).done, true)
+    await flush()
+    await flush()
+    assert.equal(reads, 1)
+    // The last call completing retries the deferred refresh.
+    assert.equal((await second.next()).value.reason.kind, 'stop')
+    assert.equal((await second.next()).done, true)
+    await flush()
+    await flush()
+    assert.equal(reads, 2)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('active Codex work away from thresholds still shortens the TTL', async (t) => {
   let clock = 2_900_000_000_000
   t.mock.method(Date, 'now', () => clock)
   const guard = new QuotaGuard(async () => quota(80, 90, clock + 3_600_000, clock + 7_200_000), {
@@ -461,9 +548,104 @@ test('active Codex work away from thresholds keeps the normal TTL', async (t) =>
   try {
     await guard.refreshNow()
     guard.wrap({ provider: 'openai-codex' }, () => streamText('far'))
-    assert.equal(guard.quotaTtlMs(), 5 * 60_000)
+    // Active work refreshes sooner than idle even away from any threshold
+    // (ACTIVE_REFRESH_MS); the shortened TTL still expires with the window.
+    assert.equal(guard.quotaTtlMs(), 60_000)
     clock += ACTIVITY_WINDOW_MS + 1
     assert.equal(guard.quotaTtlMs(), 5 * 60_000)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('an error against a healthy cache forces an immediate re-read and can close the gate', async (t) => {
+  const start = 3_200_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    // The first read looks healthy; the read forced by the failed request
+    // reveals the exhausted windows.
+    return reads === 1
+      ? quota(50, 80, start + 3_600_000, start + 7_200_000)
+      : quota(0, 0, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0 })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, false)
+    // A Codex stream ends with error wording the patterns do not recognize.
+    const failing = guard.wrap({ provider: 'openai-codex' }, () => (async function* () {
+      yield { type: 'finish', reason: { kind: 'error', failure: {
+        code: 'BRAND_NEW_CODE', message: 'The account ran into a limit we have never seen',
+      } } }
+    })())
+    const result = await failing[Symbol.asyncIterator]().next()
+    assert.equal(result.value.reason.kind, 'error')
+    await flush()
+    await flush()
+    // The failure forced a fresh read past the TTL, and its exhausted
+    // snapshot closed the gate for later requests.
+    assert.equal(reads, 2)
+    const view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['fiveHour', 'sevenDay'])
+    let nextCalls = 0
+    guard.wrap({ provider: 'openai-codex' }, () => {
+      nextCalls += 1
+      return streamText('later')
+    })[Symbol.asyncIterator]().next()
+    await flush()
+    assert.equal(nextCalls, 0)
+    guard.dispose()
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('a recognized quota error forces a re-read even when the cache looks healthy', async (t) => {
+  const start = 3_300_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let forced = 0
+  const guard = new QuotaGuard(async (options) => {
+    if (options?.force === true) forced += 1
+    return quota(50, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0 })
+  try {
+    await guard.refreshNow()
+    assert.equal(forced, 1)
+    // The exact production error that previously passed through unpaused.
+    guard.noteFailure({ code: 'PI_AI_ERROR', message: 'Codex error: The usage limit has been reached' })
+    await flush()
+    await flush()
+    assert.equal(forced, 2)
+    const view = guard.view()
+    assert.equal(view.paused, true)
+    assert.deepEqual(view.reasons, ['quotaError'])
+    assert.equal(view.resumeAt, start + 60_000)
+  } finally {
+    guard.dispose()
+  }
+})
+
+test('an unrecognized error while the cache already shows exhaustion does not force another read', async (t) => {
+  const start = 3_400_000_000_000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: start })
+  let reads = 0
+  const guard = new QuotaGuard(async () => {
+    reads += 1
+    return quota(0, 80, start + 3_600_000, start + 7_200_000)
+  }, { enabled: true, fiveHourThreshold: 0, sevenDayThreshold: 0 })
+  try {
+    await guard.refreshNow()
+    assert.equal(guard.view().paused, true)
+    const readsAfterPause = reads
+    guard.noteFailure({ code: 'BRAND_NEW_CODE', message: 'some unknown wording' })
+    await flush()
+    await flush()
+    // The snapshot already pauses the gate; an unknown error must not add
+    // another upstream read on top of it.
+    assert.equal(reads, readsAfterPause)
+    assert.equal(guard.view().paused, true)
   } finally {
     guard.dispose()
   }

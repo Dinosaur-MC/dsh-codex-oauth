@@ -102,17 +102,36 @@ records for DSH 0.2/0.3 and do not describe this build.
   auto-resume guard anchors its next refresh to `checkedAt` and checks an
   expired snapshot when a Codex stream completes, and all of these remain
   behind the 10-second manual gate, TTL/reset rules and failure/429 cooldowns.
-- Added an adaptive quota TTL: while the guard is enabled, Codex stream activity
-  was seen in the last 10 seconds (`ACTIVITY_WINDOW_MS`, refreshed on every
-  streamed chunk), and a ready window is within 10 percentage points of its
-  threshold (`NEAR_THRESHOLD_MARGIN`), the
-  effective TTL becomes 60 seconds (`ACTIVE_TTL_MS`) instead of five minutes.
-  The host `QuotaReader.read()` accepts a caller TTL, the service passes the
-  guard's effective TTL to quota/guard reads, and the guard anchors its next
-  refresh to the same TTL and reschedules earlier when activity starts. Far
-  thresholds, idle periods beyond the activity window and a disabled guard keep
-  the five-minute TTL; manual gates and exhaustion/failure cooldowns are
-  unchanged.
+- Added a two-tier adaptive quota TTL: while the guard is enabled and Codex
+  stream activity was seen in the last 10 seconds (`ACTIVITY_WINDOW_MS`,
+  refreshed on every streamed chunk), the effective TTL shrinks from five
+  minutes to 60 seconds (`ACTIVE_REFRESH_MS`), and further to 30 seconds
+  (`ACTIVE_TTL_MS`) when the latest ready snapshot is within 10 percentage
+  points of a configured threshold (`NEAR_THRESHOLD_MARGIN`). The host
+  `QuotaReader.read()` accepts a caller TTL, the service passes the guard's
+  effective TTL to quota/guard reads, and the guard anchors its next refresh
+  to the same TTL and reschedules earlier when activity starts. Timer-driven
+  refreshes never fire while a wrapped Codex call is still in flight: they
+  defer until every in-flight call has completed (the stream's terminal
+  handler retries immediately, and a one-second safety-net timer covers an
+  abandoned iterator), so quota is only re-read between calls. Idle periods
+  beyond the activity window and a disabled guard keep the five-minute TTL;
+  manual gates and exhaustion/failure cooldowns are unchanged.
+- Strengthened quota-exhaustion recognition: the error-code list now also
+  covers `USAGE_LIMIT*`, `QUOTA_EXCEEDED` and `INSUFFICIENT_QUOTA` codes; the
+  noun-first pattern tolerates up to four filler words between "quota/usage
+  limit" and "exceeded/exhausted/reached" (e.g. "The usage limit has been
+  reached" — the production Codex error the strict pattern used to miss), a
+  verb-first pattern covers "hit/reached your usage limit/quota", and "out of
+  quota" joined the list. A negation guard keeps "quota has not been reached"
+  from reading as exhaustion, and transient rate limits stay open.
+- A failed request now forces an immediate quota re-read: recognized
+  exhaustion keeps pausing and re-reading as before, and an unrecognized
+  failure while the cached snapshot still clears every threshold also forces
+  one re-read (the source TTL is bypassed; its 10-second minimum interval and
+  cooldowns are kept), so the 0% error-driven gate closes even when the
+  snapshot is stale. The guard's `readQuota` callback now passes `force`
+  through to the service's shared reader.
 - Made the composer ring follow the live model directory: a fresh session
   normally has `modelSelection.next === null` (its effective model is the
   catalog default held by the official model picker's `modelDirectories`
@@ -142,24 +161,34 @@ records for DSH 0.2/0.3 and do not describe this build.
   no script execution). It merges TIBO's scheduled announcement, active watch
   and AI Reset Alert's independent forecast with provenance, keeps the latest
   40 records with translations, computes recent interval statistics, and
-  returns a stable active-prediction signature. The reader caches for 60
-  seconds, limits forced refreshes to one per 15 seconds, and backs off from
-  30 seconds to 10 minutes when every source fails. The feature is **opt-in and
-  off by default**: its host-wide switch persists in
+  returns a stable active-prediction signature. Reads are cache-first: public
+  source payloads persist in `DSH_HOME/codex-oauth-reset-cache.json` for at most
+  30 days and are served immediately while a background refresh runs.
+  Automatic refreshes run at most once per endpoint every 5 minutes without an
+  active forecast, or once per hour per endpoint while one exists; manual refreshes are
+  capped at 10 requests per rolling minute per endpoint (6-second minimum
+  spacing). Transient failures retry at most twice (1s and 2s backoff) within a
+  round; JSON body timeouts are classified as `timeout` rather than invalid
+  JSON; the client re-reads shortly after a cache-first snapshot flagged as
+  `refreshing` so new data appears without waiting for the 30-second poll. The
+  feature is **opt-in and off by default**: its host-wide switch persists in
   `DSH_HOME/codex-oauth-reset.json` as an `enabled` boolean; while off, the host
-  makes no community request, aborts any in-flight refresh and discards the
-  cache. Turning it on starts at a fresh baseline so an existing prediction is
+  makes no community request, aborts any in-flight refresh and deletes the
+  in-memory snapshot plus the persisted cache. Turning it on starts at a fresh baseline so an existing prediction is
   not announced immediately. The redesigned settings card shows a removable
   header switch, the primary forecast, other sources, a compact history table
   with only date/type/original link (no record details), source cards, and the
   alert switch; the shell overlay renders an 8-second top banner when the
   signature changes after the baseline. The alert toggle and seen signature
   live in browser local storage and never include credentials.
-  Unit tests cover normalization, dedupe, expiry, source fallback, cache/force
-  limits, all-source backoff, AI page parsing and year rollover, the disabled
-  snapshot and reset-settings validation/default-off/atomic persistence; host
-  tests cover default-off (no fetch), enabling, invalid values, persistence across
-  instances and disabling; render tests cover the default-off card, the host
+  Unit tests cover normalization, dedupe, expiry, source fallback, cache-first
+  background refresh, the 5-minute idle vs 1-hour active intervals, the
+  per-endpoint 10 RPM manual cap, bounded transient retries, timeout-vs-JSON
+  body classification, 30-day cache persistence/expiry/validation, AI page
+  parsing and year rollover, the disabled snapshot and reset-settings
+  validation/default-off/atomic persistence; host tests cover default-off (no
+  fetch), enabling, invalid values, persistence across instances, cache reuse
+  by a fresh service instance and disabling wiping the persisted cache; render tests cover the default-off card, the host
   switch, compact table without detail text, history expansion, forced refresh,
   baseline behaviour, a disabled alert switch and the overlay toast. Render tests
   also use the built client bundle, so the committed artifact is exercised.
@@ -198,7 +227,7 @@ records for DSH 0.2/0.3 and do not describe this build.
 
 - `pnpm run check` passed: host/client typecheck, build, and all preflight
   assertions (module loader, platform seed words, inlined CSS, no build paths).
-- `pnpm test`: **162/162 passed** (including the Windows `.cmd` quoting test,
+- `pnpm test`: **175/175 passed** (including the Windows `.cmd` quoting test,
   the follow-up review regression tests, origin/main's settings-quota,
   shared-store, five-hour preference, style-refresh and optional quota-color
   tests, the quota auto-resume gate's threshold/error/gate/persistence/UI
@@ -207,19 +236,22 @@ records for DSH 0.2/0.3 and do not describe this build.
   cooldowns, subscriber isolation and guard wake-on-refresh tests, plus the
   cache-first paint, no-cache wait, quiet background refresh, unified switch,
   auto-save guard UI, quota-card manual refresh, focus re-sync,
-  completed-stream due-refresh, caller-TTL, adaptive guard TTL and
-  active-near-threshold host integration tests, status-poll snapshot sync into
+  completed-stream due-refresh, caller-TTL, two-tier adaptive guard TTL, in-flight refresh deferral,
+  strengthened recognition and error-driven forced re-read host integration tests, status-poll snapshot sync into
   the shared UI store, and the post-review regression tests for stale status
   ordering, guard poll/save races, failed-save revert, queued forced refresh,
   invalid threshold blur reset, refresh generations, passed-reset retries,
   invalidate without commit and invalid TTL fallback, the model-directory
   default/optimistic ring tests, the startup/sign-in quota warm-up tests, the
   weekly-limit resume-ordering tests, the reset-radar normalization, fallback,
-  expiry, cache/force/backoff and AI HTML parsing tests, the disabled snapshot
-  and reset-settings tests, the service aggregation/default-off/persistence and
-  write-failure tests, the malformed-URL/allowlist/negative-badge/40-row-cap/
+  expiry, cache-first/background refresh, 5-minute/1-hour intervals, 10 RPM
+  per-endpoint manual cap, bounded retries, timeout classification, 30-day
+  persisted cache and AI HTML parsing tests, the disabled snapshot and
+  reset-settings tests, the service aggregation/default-off/persistence/cache
+  reuse/cache clearing and write-failure tests, the malformed-URL/allowlist/negative-badge/40-row-cap/
   history-failure regressions, the retry/baseline/notice tests, the
-  reset-card switch/table/toast render tests, the guard-banner width rule, and
+  reset-card switch/table/toast render tests, the cache-first refreshing
+  quick re-read test, the guard-banner width rule, and
   the per-session waiter/visibility/cancel tests).
   `tests/packaging.test.mjs` ran the real
   DSH 0.4.0-rc.1 resolver for four packed cold starts (`hoisted`/`isolated` ×
@@ -227,8 +259,12 @@ records for DSH 0.2/0.3 and do not describe this build.
   without host packages or build scripts in the staging plugin.
 - The full suite also passed with `TEMP`/`TMP` set to a directory containing
   a space, exercising the quoting fix end to end.
+- Live probe against the real public sources on 2026-12-31: a cold cache-first
+  read took 1.24s and a warm process re-read from the persisted cache took 6ms
+  (183 KB cache file, all three sources `ok`, 40 history rows and 2
+  predictions), with the background refresh still marked `refreshing`.
 - Isolated `scripts/stage-verify.mjs` with `--browser --screenshot` passed all
-  **45 checks** on 2026-12-30: 19 staging install/host checks, 11 OAuth-probe
+  **45 checks** on 2026-12-31: 19 staging install/host checks, 11 OAuth-probe
   checks, and 15 real-browser checks (bundle execution, `remote:codexAuth`
   mount, `settings.section` registration, the Codex sign-in nav entry and
   signed-out card with auto-resume controls, the reset radar card mounting with
@@ -237,12 +273,14 @@ records for DSH 0.2/0.3 and do not describe this build.
   `enabled=true` file in the isolated DSH_HOME, turning it off again and checking
   that the sources/alert control disappear and `enabled=false` is persisted, and
   the quota button beside the model picker after explicitly selecting an
-  `openai-codex` model option). A second isolated run with
+  `openai-codex` model option). The screenshot step now restores the dialog's
+  temporary overflow styles after capturing the taller card, so the following
+  off-toggle click stays reachable. A second isolated run with
   `--default-model openai-codex/gpt-5.6-luna` passed **46/46**, adding the
-  fresh-session Codex-default ring check without any model selection. Re-verified on 2026-12-30
-  after the default-off switch, card redesign, review fixes, compact history
-  table and duplicate-badge removal, using a fresh DSH_HOME with the switch
-  toggled on and off during the browser check. Earlier run on 2026-12-29
+  fresh-session Codex-default ring check without any model selection. Re-verified on 2026-12-31
+  after the 30-day cache, cache-first background refresh, 5-minute/1-hour
+  intervals, 10 RPM manual cap and bounded retries, using a fresh DSH_HOME with
+  the switch toggled on and off during the browser check. Earlier run on 2026-12-29
   after the cache-first UI, unified settings cards and `cachedQuota` checks,
   with a fresh, non-existent source DSH_HOME, the built-in `--source empty`
   profile, and a spaced TEMP directory.

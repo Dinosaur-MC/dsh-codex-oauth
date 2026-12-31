@@ -120,12 +120,13 @@ export declare class CodexAuthService extends TypertRemoteService {
      * persisted switch is off this returns immediately without network I/O.
      */
     resetRadar(): Promise<ResetRadar>;
-    /** Force a refresh of the reset radar, still bounded by its minimum interval. */
+    /** Force a refresh of the reset radar; manual refreshes are capped at 10 RPM per endpoint. */
     refreshResetRadar(): Promise<ResetRadar>;
     /**
      * Persist and apply the reset-radar switch. Disabling aborts an in-flight
-     * refresh and discards the cached snapshot, so no further community requests
-     * are made until the user turns the feature back on.
+     * refresh and removes both the in-memory snapshot and the persisted 30-day
+     * cache, so no further community requests are made until the user turns the
+     * feature back on.
      * @param payload - JSON with `enabled`.
      * @returns the enabled radar (fresh when switched on) or the disabled snapshot.
      */

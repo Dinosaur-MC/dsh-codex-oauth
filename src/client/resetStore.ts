@@ -10,6 +10,7 @@ import { useSyncExternalStore } from 'react'
 import type { ResetPrediction, ResetRadar } from '../wire.ts'
 
 const POLL_MS = 30_000
+const BACKGROUND_SETTLE_MS = 1_500
 const RETRY_BASE_MS = 5_000
 const RETRY_MAX_MS = 60_000
 const NOTIFY_KEY = 'dsh-codex-oauth.resetNotify'
@@ -121,7 +122,10 @@ export function createResetStore(
       return
     }
     if (snapshot.radar.enabled !== true) return
-    timer = setTimeout(() => { void refresh() }, POLL_MS)
+    // The host returned cache while refreshing behind it; look again soon so
+    // the new data shows up without waiting for the regular poll interval.
+    const delay = snapshot.radar.refreshing === true ? BACKGROUND_SETTLE_MS : POLL_MS
+    timer = setTimeout(() => { void refresh() }, delay)
   }
 
   async function refresh(force = false): Promise<void> {

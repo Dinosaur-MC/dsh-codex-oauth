@@ -1658,6 +1658,37 @@ test('an explicit reset refresh calls the forced host method', async () => {
   await view.update(null)
 })
 
+test('a cache-first reset snapshot re-reads soon after a background refresh', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'], now: Date.now() })
+  const flush = async () => {
+    await act(async () => { await new Promise((resolve) => setImmediate(resolve)) })
+  }
+  let reads = 0
+  const base = populatedResetRadar()
+  const api = {
+    ...apiReturning(status()),
+    resetRadar: async () => {
+      reads += 1
+      if (reads === 1) return { ok: true, value: { ...base, refreshing: true } }
+      return { ok: true, value: base }
+    },
+  }
+  const view = await render(await mountCard(api))
+  await flush()
+  assert.equal(reads, 1)
+  await act(async () => { t.mock.timers.tick(1500) })
+  await flush()
+  assert.equal(reads, 2)
+  // After the background snapshot lands, the regular 30-second poll resumes.
+  await act(async () => { t.mock.timers.tick(29_000) })
+  await flush()
+  assert.equal(reads, 2)
+  await act(async () => { t.mock.timers.tick(1_000) })
+  await flush()
+  assert.equal(reads, 3)
+  await view.update(null)
+})
+
 test('the reset radar is off by default and its switch persists through the host', async () => {
   const calls = []
   const api = {

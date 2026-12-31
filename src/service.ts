@@ -27,8 +27,9 @@ import { FLOW_KEY, LOGIN_METHOD, grantFacts, maskAccountId } from './flow.ts'
 import { loadGuardConfig, parseGuardConfig, QuotaGuard, saveGuardConfig } from './guard.ts'
 import type { AttemptPhase, AttemptView, CodexQuota, CodexStatus, GuardConfig, NoticeView, PromptView, ResetRadar } from './wire.ts'
 import { QuotaReader } from './quota.ts'
+import { clearResetCache } from './reset-cache.ts'
 import { disabledResetRadar, ResetRadarReader } from './reset-radar.ts'
-import { loadResetSettings, parseResetSettings, saveResetSettings, type ResetSettings } from './reset-settings.ts'
+import { loadResetSettings, parseResetSettings, resetSettingsHome, saveResetSettings, type ResetSettings } from './reset-settings.ts'
 import { RouteProbe, type SettingsLike } from './route.ts'
 
 /** The Cordis service key, which is also the Remote wire namespace. */
@@ -164,7 +165,7 @@ export class CodexAuthService extends TypertRemoteService {
   /** The memoized route read. Container semantics, for the reason above. */
   private readonly route: RouteProbe
   private readonly usage = new QuotaReader()
-  private readonly radar = new ResetRadarReader()
+  private readonly radar = new ResetRadarReader({ cacheHome: resetSettingsHome() })
   /** Persisted opt-in switch; a container for the same proxy reason as `seams`. */
   private readonly resetSettings: { enabled: boolean } = { ...loadResetSettings() }
   private readonly guard: QuotaGuard
@@ -177,9 +178,14 @@ export class CodexAuthService extends TypertRemoteService {
    */
   constructor(ctx: Context) {
     super(ctx, SERVICE_KEY)
+    // A persisted cache belongs to the enabled feature; clear a stale one when off.
+    if (!this.resetSettings.enabled) clearResetCache(resetSettingsHome())
     this.route = new RouteProbe(() => this.seams.settings)
     this.guard = new QuotaGuard(
-      () => this.readQuota(),
+      // The guard's forced reads (sign-in, config change, a failed request
+      // against a healthy cache) must reach the source's force path, not just
+      // its cache TTL.
+      (options) => this.readQuota(options),
       loadGuardConfig(),
     )
     // Every committed read from the shared quota source is pushed to the
@@ -558,7 +564,7 @@ export class CodexAuthService extends TypertRemoteService {
     return this.radar.read()
   }
 
-  /** Force a refresh of the reset radar, still bounded by its minimum interval. */
+  /** Force a refresh of the reset radar; manual refreshes are capped at 10 RPM per endpoint. */
   @Remote
   async refreshResetRadar(): Promise<ResetRadar> {
     if (!this.resetSettings.enabled) return disabledResetRadar()
@@ -567,8 +573,9 @@ export class CodexAuthService extends TypertRemoteService {
 
   /**
    * Persist and apply the reset-radar switch. Disabling aborts an in-flight
-   * refresh and discards the cached snapshot, so no further community requests
-   * are made until the user turns the feature back on.
+   * refresh and removes both the in-memory snapshot and the persisted 30-day
+   * cache, so no further community requests are made until the user turns the
+   * feature back on.
    * @param payload - JSON with `enabled`.
    * @returns the enabled radar (fresh when switched on) or the disabled snapshot.
    */
@@ -590,7 +597,7 @@ export class CodexAuthService extends TypertRemoteService {
     const wasEnabled = this.resetSettings.enabled
     this.resetSettings.enabled = parsed.enabled
     if (!parsed.enabled) {
-      this.radar.invalidate()
+      this.radar.invalidate({ clearCache: true })
       return disabledResetRadar()
     }
     if (!wasEnabled) this.radar.invalidate()

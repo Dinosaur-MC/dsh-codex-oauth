@@ -442,16 +442,24 @@ async function browserProbe(url, check, screenshotPath, defaultModel, stageHome)
       // The settings dialog scrolls inside a fixed-height container, which
       // clips element screenshots. Relax its scroll ancestors for this image.
       await resetSection.evaluate((element) => {
+        const saved = []
         let node = element.parentElement
         while (node !== null && node !== document.documentElement) {
           const style = window.getComputedStyle(node)
           if (node.getAttribute('role') === 'dialog' || /(auto|scroll|hidden)/.test(style.overflowY) || style.maxHeight !== 'none') {
+            saved.push({
+              node,
+              maxHeight: node.style.maxHeight,
+              height: node.style.height,
+              overflowY: node.style.overflowY,
+            })
             node.style.maxHeight = 'none'
             node.style.height = 'auto'
             node.style.overflowY = 'visible'
           }
           node = node.parentElement
         }
+        window.__stageVerifyResetStyles = saved
       }).catch(() => {})
       await resetSection.scrollIntoViewIfNeeded().catch(() => {})
       await page.waitForTimeout(300)
@@ -461,8 +469,22 @@ async function browserProbe(url, check, screenshotPath, defaultModel, stageHome)
       })
       if (capturedReset) process.stdout.write(`stage-verify: reset card screenshot written to ${resetTarget}\n`)
       if (viewport !== null) await page.setViewportSize(viewport)
+      // Restore the dialog's scroll container so the off switch is reachable again.
+      await page.evaluate(() => {
+        const saved = window.__stageVerifyResetStyles ?? []
+        for (const entry of saved) {
+          entry.node.style.maxHeight = entry.maxHeight
+          entry.node.style.height = entry.height
+          entry.node.style.overflowY = entry.overflowY
+        }
+        window.__stageVerifyResetStyles = undefined
+      }).catch(() => {})
+      await resetSection.scrollIntoViewIfNeeded().catch(() => {})
+      await page.waitForTimeout(150)
     }
-    await resetSwitch.click({ timeout: 8000 }).catch(() => {})
+    await resetSwitch.click({ timeout: 8000 }).catch((error) => {
+      process.stdout.write(`stage-verify: could not toggle the reset radar off: ${String(error)}\n`)
+    })
     await page.waitForFunction(
       (element) => element?.getAttribute('aria-checked') === 'false',
       await resetSwitch.elementHandle(),

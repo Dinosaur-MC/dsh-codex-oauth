@@ -168,4 +168,6 @@ export interface ResetRadar {
     readonly forecastSignature: string;
     readonly stats: ResetStats;
     readonly sources: readonly ResetSourceView[];
+    /** True when this snapshot came from cache while a background refresh is running. */
+    readonly refreshing?: boolean;
 }

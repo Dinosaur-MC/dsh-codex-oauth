@@ -4,7 +4,9 @@ export declare const GUARD_FILE = "codex-oauth-guard.json";
 /** Defaults: disabled, both thresholds 0% (error-driven mode). */
 export declare const GUARD_DEFAULTS: GuardConfig;
 /** Shortened quota TTL while Codex work is active and quota is near a threshold. */
-export declare const ACTIVE_TTL_MS = 60000;
+export declare const ACTIVE_TTL_MS = 30000;
+/** Shortened quota TTL while Codex work is active away from every threshold. */
+export declare const ACTIVE_REFRESH_MS = 60000;
 /** How long after the last Codex stream activity the agent still counts as active. */
 export declare const ACTIVITY_WINDOW_MS = 10000;
 /** Remaining-percentage margin that counts as "near" a configured threshold. */
@@ -55,8 +57,9 @@ export declare function isQuotaExhaustionFailure(failure: unknown): boolean;
 export declare function resetMinutesFromMessage(message: string): number | undefined;
 /**
  * Runtime gate for one plugin instance. It owns the cached quota snapshot, the
- * pause state, the timers that refresh/resume it, and the waiters suspended at
- * the llm/stream waterfall.
+ * pause state, the timers that refresh/resume it, the in-flight Codex stream
+ * count that defers due refreshes until calls complete, and the waiters
+ * suspended at the llm/stream waterfall.
  */
 export declare class QuotaGuard {
     private readonly readQuota;
@@ -75,11 +78,16 @@ export declare class QuotaGuard {
     private overridePause;
     /** Last observed Codex stream activity; drives the shorter near-threshold TTL. */
     private lastCodexActivityAt;
+    /** Wrapped Codex streams that started and have not reached a terminal outcome. */
+    private inFlightStreams;
     /**
-     * @param readQuota - reads the latest quota snapshot (the service's shared QuotaReader).
+     * @param readQuota - reads the latest quota snapshot (the service's shared QuotaReader);
+     * a forced read bypasses the source TTL while keeping its rate gates.
      * @param config - persisted settings; loaded from DSH_HOME when omitted.
      */
-    constructor(readQuota: () => Promise<CodexQuota>, config?: GuardConfig);
+    constructor(readQuota: (options?: {
+        readonly force?: boolean;
+    }) => Promise<CodexQuota>, config?: GuardConfig);
     /** The persisted settings as currently applied. */
     getConfig(): GuardConfig;
     /**
@@ -89,9 +97,9 @@ export declare class QuotaGuard {
     configure(next: GuardConfig): void;
     /**
      * The effective cache TTL for quota reads. It stays at the five-minute default
-     * unless the guard is enabled, Codex work was seen recently, and the latest
-     * ready snapshot is within NEAR_THRESHOLD_MARGIN percentage points of a
-     * configured threshold; then it shrinks to ACTIVE_TTL_MS.
+     * unless the guard is enabled and Codex work was seen recently; then it shrinks
+     * to ACTIVE_REFRESH_MS, and to ACTIVE_TTL_MS when the latest ready snapshot is
+     * within NEAR_THRESHOLD_MARGIN percentage points of a configured threshold.
      * @param now - clock override for tests.
      * @returns the TTL in milliseconds.
      */
@@ -114,16 +122,27 @@ export declare class QuotaGuard {
     onSignedOut(): void;
     /**
      * Notify the guard that a Codex model request failed. A quota-exhaustion
-     * failure pauses new requests until the reset window/retry point.
+     * failure pauses new requests until the reset window/retry point. A failure
+     * the patterns do not recognize - or one that names an exhausted window the
+     * cached snapshot has not caught up with - forces an immediate quota re-read,
+     * so the gate reflects the account's real state before the next request.
      * @param failure - a finish-chunk failure, LlmFailure or thrown Error.
      */
     noteFailure(failure: unknown): void;
+    /**
+     * Whether the cached snapshot, when ready, still sits above every configured
+     * threshold for a window that has not reset yet. True means the gate is open
+     * on cache data that a failed request has just contradicted.
+     */
+    private cacheClearsThresholds;
     /**
      * Wrap one llm/stream call. Non-Codex providers and a disabled guard pass
      * through untouched. While the gate is closed, the first iteration waits for
      * the gate to open (or the request signal to abort); after it opens, next()
      * is called exactly once. A terminal quota failure in the returned stream is
-     * observed and recorded as a pause for subsequent requests.
+     * observed and recorded as a pause for subsequent requests. The call counts
+     * as in flight from the inner stream's creation until a terminal outcome;
+     * due quota refreshes defer until every in-flight call has completed.
      * @param options - GenerateOptions from the host waterfall.
      * @param next - the downstream stream factory.
      * @returns the downstream stream or a waiting wrapper.
@@ -133,11 +152,12 @@ export declare class QuotaGuard {
     dispose(): void;
     private evaluate;
     /**
-     * A completed Codex stream is a good moment to check an expired snapshot:
-     * the shared host source serves its cache inside the adaptive TTL, so this
-     * adds no upstream read until the TTL or a window reset has passed.
+     * Every wrapped Codex call has ended: this is the moment to attempt any
+     * refresh the timer deferred while a call was in flight. tick() re-checks
+     * the due conditions, so nothing is read unless the TTL or a window reset
+     * has actually passed.
      */
-    private refreshIfDue;
+    private onStreamsSettled;
     /**
      * Record Codex stream activity. The first event of an active period shortens
      * the next refresh when the quota is near a threshold; per-chunk calls only
@@ -156,6 +176,13 @@ export declare class QuotaGuard {
     observeQuota(quota: CodexQuota): void;
     private applyQuota;
     private schedule;
+    /**
+     * Re-arm a short retry after a refresh was deferred while Codex calls were
+     * in flight. The stream terminal handlers retry immediately when the last
+     * call completes; this timer is only a safety net for a consumer that
+     * abandons its iterator without settling it.
+     */
+    private scheduleInFlightRetry;
     private clearTimer;
     private tick;
     private cancelledStream;

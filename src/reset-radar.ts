@@ -17,14 +17,26 @@ import type {
   ResetEvent, ResetKind, ResetPrediction, ResetPredictionKind, ResetSourceId,
   ResetRadar, ResetSourceView, ResetStats,
 } from './wire.ts'
+import {
+  clearResetCache, loadResetCache, saveResetCache,
+  RESET_CACHE_TTL_MS, RESET_ENDPOINT_KEYS,
+  type CachedResetEndpoint, type ResetEndpointKey,
+} from './reset-cache.ts'
 
-/** How long a successful aggregation is reused before another upstream read. */
-export const RESET_TTL_MS = 60_000
-/** Minimum gap between two forced reads. */
-export const RESET_MIN_FORCE_MS = 15_000
-/** First retry delay when every source fails; doubles up to the ceiling. */
-export const RESET_FAILURE_BACKOFF_MS = 30_000
-export const RESET_MAX_BACKOFF_MS = 10 * 60_000
+export { RESET_CACHE_FILE, RESET_CACHE_TTL_MS } from './reset-cache.ts'
+
+/** Automatic refresh interval when there is no active reset prediction. */
+export const RESET_TTL_MS = 5 * 60_000
+/** Automatic refresh while a prediction exists and may still change: once per hour per endpoint. */
+export const RESET_ACTIVE_TTL_MS = 60 * 60_000
+/** Minimum gap between two manual refreshes (10 per minute per endpoint). */
+export const RESET_MIN_FORCE_MS = 6_000
+/** Hard per-endpoint cap over a rolling minute, including retries. */
+export const RESET_ENDPOINT_RPM = 10
+export const RESET_RATE_WINDOW_MS = 60_000
+/** Automatic retries of one failed endpoint within a refresh round. */
+export const RESET_MAX_RETRIES = 2
+export const RESET_RETRY_BASE_MS = 1_000
 /** Per-request deadline. */
 export const RESET_REQUEST_TIMEOUT_MS = 8_000
 /** Maximum history rows kept in one snapshot. */
@@ -388,6 +400,9 @@ export function buildResetRadar(input: RadarInput): ResetRadar {
   const tiboStale = tiboOk && (payloadStale(input.tiboStatus, now) || payloadStale(input.tiboHistory, now) || problems.tibo !== undefined)
   const codexStale = codexOk && (payloadStale(input.codexStatus, now) || payloadStale(input.codexHistory, now) || problems['codex-resets'] !== undefined)
   const fetchedAt = input.fetchedAt ?? {}
+  const knownFetchedAt = [fetchedAt.tibo, fetchedAt['codex-resets'], fetchedAt.airesetalert]
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+  const snapshotFetchedAt = knownFetchedAt.length > 0 ? Math.max(...knownFetchedAt) : now
   const sources: ResetSourceView[] = [
     {
       id: 'tibo', name: SOURCE.tibo.name, url: SOURCE.tibo.url, ok: tiboOk, stale: tiboStale,
@@ -476,7 +491,7 @@ export function buildResetRadar(input: RadarInput): ResetRadar {
   return {
     enabled: input.enabled !== false,
     state: anyUsable ? 'ready' : 'unavailable',
-    fetchedAt: now,
+    fetchedAt: snapshotFetchedAt,
     stale: !anyUsable || historyStale,
     lastReset,
     history,
@@ -497,18 +512,25 @@ export function disabledResetRadar(now: number = Date.now()): ResetRadar {
   }
 }
 
-type JsonFetch =
+type AttemptResult =
   | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly problem: string }
-type TextFetch =
-  | { readonly ok: true; readonly value: string }
-  | { readonly ok: false; readonly problem: string }
+  | { readonly ok: false; readonly problem: string; readonly retryable: boolean }
 
 function problemOf(error: unknown): string {
   if (record(error) && typeof error['name'] === 'string') {
     if (error['name'] === 'TimeoutError' || error['name'] === 'AbortError') return 'timeout'
   }
   return 'network error'
+}
+
+/** Response headers arrived but the body failed: SyntaxError is bad JSON, aborts are timeouts. */
+function bodyProblemOf(error: unknown): string {
+  if (record(error) && typeof error['name'] === 'string' && error['name'] === 'SyntaxError') return 'invalid JSON'
+  return problemOf(error)
+}
+
+function retryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500
 }
 
 function signalFor(parent: AbortSignal): AbortSignal {
@@ -525,6 +547,24 @@ function signalFor(parent: AbortSignal): AbortSignal {
   if (parent.aborted) onAbort()
   else parent.addEventListener('abort', onAbort, { once: true })
   return controller.signal
+}
+
+function abortableWait(
+  ms: number,
+  signal: AbortSignal,
+  sleepImpl: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined,
+): Promise<void> {
+  if (signal.aborted || ms <= 0) return Promise.resolve()
+  if (sleepImpl !== undefined) return sleepImpl(ms, signal)
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
 }
 
 const MAX_HTML_CHARS = 1_000_000
@@ -558,71 +598,148 @@ async function readTextLimited(response: Response, max: number): Promise<string 
   }
 }
 
+interface EndpointSpec {
+  readonly key: ResetEndpointKey
+  readonly url: string
+  readonly kind: 'json' | 'html'
+}
+
+const ENDPOINTS: readonly EndpointSpec[] = [
+  { key: 'tiboStatus', url: URLS.tiboStatus, kind: 'json' },
+  { key: 'tiboHistory', url: URLS.tiboResets, kind: 'json' },
+  { key: 'codexStatus', url: URLS.codexStatus, kind: 'json' },
+  { key: 'codexHistory', url: URLS.codexResets, kind: 'json' },
+  { key: 'ai', url: URLS.aiPage, kind: 'html' },
+]
+
 export interface ResetRadarReaderOptions {
   readonly fetchImpl?: typeof fetch | undefined
   readonly now?: (() => number) | undefined
+  /** Directory of the persisted 30-day cache; omitted disables persistence. */
+  readonly cacheHome?: string | undefined
+  /** Base retry delay after a transient failure; doubles per attempt. */
+  readonly retryDelayMs?: number | undefined
+  readonly sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined
 }
 
 export interface ResetRadarReadOptions {
   readonly force?: boolean | undefined
 }
 
-/** Host-side cached aggregator with single-flight, force interval and failure backoff. */
+/**
+ * Host-side cached aggregator: cache-first reads with background refresh,
+ * a 30-day persisted payload cache, per-endpoint rate limiting, bounded
+ * retries and a single flight per refresh.
+ */
 export class ResetRadarReader {
   private readonly fetchImpl: typeof fetch
   private readonly now: () => number
+  private readonly cacheHome: string | undefined
+  private readonly retryDelayMs: number
+  private readonly sleepImpl: ((ms: number, signal: AbortSignal) => Promise<void>) | undefined
+  private readonly endpoints = new Map<ResetEndpointKey, CachedResetEndpoint>()
+  private readonly endpointProblems = new Map<ResetEndpointKey, string>()
+  private readonly requestTimes = new Map<ResetEndpointKey, number[]>()
   private pending: { controller: AbortController; result: Promise<ResetRadar> } | undefined
   private value: ResetRadar | undefined
-  private lastAttemptAt = 0
-  private retryAt = 0
-  private failures = 0
+  private cacheLoaded = false
+  private lastAttemptAt: number | null = null
+  private lastManualAt: number | null = null
+  private generation = 0
 
   constructor(options: ResetRadarReaderOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init))
     this.now = options.now ?? (() => Date.now())
+    this.cacheHome = options.cacheHome
+    this.retryDelayMs = options.retryDelayMs ?? RESET_RETRY_BASE_MS
+    this.sleepImpl = options.sleep
   }
 
-  /** Abort an in-flight refresh and drop the cached snapshot (dispose). */
-  invalidate(): void {
+  /**
+   * Abort an in-flight refresh and drop in-memory state. The persisted cache
+   * is kept on plugin shutdown and removed only when the user disables the feature.
+   */
+  invalidate(options: { readonly clearCache?: boolean } = {}): void {
+    this.generation += 1
     this.pending?.controller.abort()
     this.pending = undefined
+    this.endpoints.clear()
+    this.endpointProblems.clear()
+    this.requestTimes.clear()
     this.value = undefined
-    this.lastAttemptAt = 0
-    this.retryAt = 0
-    this.failures = 0
+    this.cacheLoaded = false
+    this.lastAttemptAt = null
+    this.lastManualAt = null
+    if (options.clearCache === true && this.cacheHome !== undefined) clearResetCache(this.cacheHome)
   }
 
-  /** Latest snapshot without starting a read. */
+  /** Latest snapshot built in this process without starting a read. */
   snapshot(): ResetRadar | undefined { return this.value }
 
-  /** Read the cached snapshot or refresh it under the shared TTL/backoff rules. */
-  read(options: ResetRadarReadOptions = {}): Promise<ResetRadar> {
-    if (this.pending !== undefined) return this.pending.result
+  /**
+   * Cache-first read. A cached snapshot is returned immediately; when due, a
+   * background refresh updates the cache for the next read. A forced manual
+   * read waits for fresh data unless the manual interval rejects it, in which
+   * case the cached snapshot is returned.
+   */
+  async read(options: ResetRadarReadOptions = {}): Promise<ResetRadar> {
     const now = this.now()
-    if (this.value !== undefined) {
-      // A failed snapshot retries on its backoff schedule, not on the success TTL.
-      if (this.retryAt > now) return Promise.resolve(this.value)
-      if (options.force !== true && this.value.state === 'ready' && now - this.value.fetchedAt < RESET_TTL_MS) return Promise.resolve(this.value)
-      if (now - this.lastAttemptAt < RESET_MIN_FORCE_MS) return Promise.resolve(this.value)
-    } else if (this.retryAt > now) {
-      return Promise.resolve(this.unavailable(now))
+    this.ensureCacheLoaded(now)
+    this.pruneExpired(now)
+    const force = options.force === true
+    if (this.pending !== undefined) {
+      if (force || this.endpoints.size === 0) return this.pending.result
+      return { ...this.snapshotNow(now), refreshing: true }
     }
-    this.lastAttemptAt = now
+    if (force) {
+      if (this.lastManualAt !== null && now - this.lastManualAt < RESET_MIN_FORCE_MS) {
+        return this.snapshotNow(now)
+      }
+      this.lastManualAt = now
+      return this.startRefresh(now)
+    }
+    if (this.endpoints.size === 0) {
+      const due = this.lastAttemptAt === null || now - this.lastAttemptAt >= RESET_TTL_MS
+      if (!due) return this.snapshotNow(now)
+      return this.startRefresh(now)
+    }
+    const current = this.snapshotNow(now)
+    if (this.autoRefreshDue(now, current)) {
+      void this.startRefresh(now).catch(() => {})
+      return { ...current, refreshing: true }
+    }
+    return current
+  }
+
+  private ensureCacheLoaded(now: number): void {
+    if (this.cacheLoaded) return
+    this.cacheLoaded = true
+    if (this.cacheHome === undefined) return
+    const cached = loadResetCache(this.cacheHome, now)
+    if (cached === null) return
+    for (const key of RESET_ENDPOINT_KEYS) {
+      const entry = cached.endpoints[key]
+      if (entry !== undefined) this.endpoints.set(key, entry)
+    }
+  }
+
+  private pruneExpired(now: number): void {
+    for (const [key, entry] of [...this.endpoints]) {
+      if (now - entry.fetchedAt > RESET_CACHE_TTL_MS) this.endpoints.delete(key)
+    }
+  }
+
+  private autoRefreshDue(now: number, current: ResetRadar): boolean {
+    const interval = current.predictions.length > 0 ? RESET_ACTIVE_TTL_MS : RESET_TTL_MS
+    return this.lastAttemptAt === null || now - this.lastAttemptAt >= interval
+  }
+
+  private startRefresh(now: number): Promise<ResetRadar> {
     const controller = new AbortController()
-    const result = this.request(controller.signal)
-      .then((snapshot) => {
-        if (this.pending?.controller !== controller) return snapshot
-        this.value = snapshot
-        const completedAt = this.now()
-        if (snapshot.state === 'ready') {
-          this.failures = 0
-          this.retryAt = 0
-        } else {
-          this.failures = Math.min(this.failures + 1, 8)
-          this.retryAt = completedAt + Math.min(RESET_MAX_BACKOFF_MS, RESET_FAILURE_BACKOFF_MS * 2 ** (this.failures - 1))
-        }
-        return snapshot
-      })
+    const generation = this.generation
+    this.lastAttemptAt = now
+    const result = this.refreshRound(controller.signal, generation)
+      .catch(() => this.snapshotNow(this.now()))
       .finally(() => {
         if (this.pending?.controller === controller) this.pending = undefined
       })
@@ -630,87 +747,162 @@ export class ResetRadarReader {
     return result
   }
 
-  private unavailable(now: number): ResetRadar {
-    return buildResetRadar({
-      now, tiboStatus: null, tiboHistory: null, codexStatus: null, codexHistory: null, aiHtml: null,
-      problems: { tibo: 'unavailable', 'codex-resets': 'unavailable', airesetalert: 'unavailable' },
-    })
+  private async refreshRound(signal: AbortSignal, generation: number): Promise<ResetRadar> {
+    const results = await Promise.all(ENDPOINTS.map(async (spec) => ({
+      spec, result: await this.fetchWithRetry(spec, signal),
+    })))
+    if (generation !== this.generation) return this.snapshotNow(this.now())
+    const completedAt = this.now()
+    let changed = false
+    for (const { spec, result } of results) {
+      if (result.ok) {
+        this.endpoints.set(spec.key, { fetchedAt: completedAt, value: result.value })
+        this.endpointProblems.delete(spec.key)
+        changed = true
+      } else {
+        this.endpointProblems.set(spec.key, result.problem)
+      }
+    }
+    if (changed) this.persist(completedAt)
+    return this.snapshotNow(this.now())
   }
 
-  private async json(url: string, signal: AbortSignal): Promise<JsonFetch> {
+  private persist(now: number): void {
+    if (this.cacheHome === undefined) return
+    this.pruneExpired(now)
+    const endpoints: Partial<Record<ResetEndpointKey, CachedResetEndpoint>> = {}
+    for (const key of RESET_ENDPOINT_KEYS) {
+      const entry = this.endpoints.get(key)
+      if (entry !== undefined) endpoints[key] = entry
+    }
+    try {
+      saveResetCache({ endpoints }, this.cacheHome)
+    } catch (error) {
+      console.warn('[dsh-codex-oauth] could not persist reset radar cache', error)
+    }
+  }
+
+  private allowRequest(key: ResetEndpointKey, now: number): boolean {
+    const cutoff = now - RESET_RATE_WINDOW_MS
+    const log = (this.requestTimes.get(key) ?? []).filter((at) => at > cutoff)
+    if (log.length >= RESET_ENDPOINT_RPM) {
+      this.requestTimes.set(key, log)
+      return false
+    }
+    log.push(now)
+    this.requestTimes.set(key, log)
+    return true
+  }
+
+  private async fetchWithRetry(spec: EndpointSpec, signal: AbortSignal): Promise<AttemptResult> {
+    let last: AttemptResult = { ok: false, problem: 'network error', retryable: true }
+    let attempted = false
+    for (let attempt = 0; attempt <= RESET_MAX_RETRIES; attempt += 1) {
+      if (signal.aborted) return { ok: false, problem: 'aborted', retryable: false }
+      if (!this.allowRequest(spec.key, this.now())) {
+        return attempted ? last : { ok: false, problem: 'rate limited', retryable: false }
+      }
+      attempted = true
+      const result = spec.kind === 'json' ? await this.json(spec.url, signal) : await this.html(spec.url, signal)
+      if (result.ok) return result
+      last = result
+      if (!result.retryable || attempt === RESET_MAX_RETRIES || signal.aborted) return result
+      await abortableWait(this.retryDelayMs * 2 ** attempt, signal, this.sleepImpl).catch(() => {})
+    }
+    return last
+  }
+
+  private async json(url: string, signal: AbortSignal): Promise<AttemptResult> {
     try {
       const response = await this.fetchImpl(url, {
         headers: { Accept: 'application/json' }, redirect: 'error', signal: signalFor(signal),
       })
       if (!response.ok) {
         void response.body?.cancel().catch(() => {})
-        return { ok: false, problem: `HTTP ${String(response.status)}` }
+        return { ok: false, problem: `HTTP ${String(response.status)}`, retryable: retryableStatus(response.status) }
       }
       try {
         return { ok: true, value: await response.json() as unknown }
-      } catch {
-        return { ok: false, problem: 'invalid JSON' }
+      } catch (error) {
+        // A timeout or abort while reading the body is not a JSON syntax error.
+        return { ok: false, problem: bodyProblemOf(error), retryable: true }
       }
     } catch (error) {
-      return { ok: false, problem: problemOf(error) }
+      return { ok: false, problem: problemOf(error), retryable: !signal.aborted }
     }
   }
 
-  private async html(url: string, signal: AbortSignal): Promise<TextFetch> {
+  private async html(url: string, signal: AbortSignal): Promise<AttemptResult> {
     try {
       const response = await this.fetchImpl(url, {
         headers: { Accept: 'text/html' }, redirect: 'error', signal: signalFor(signal),
       })
       if (!response.ok) {
         void response.body?.cancel().catch(() => {})
-        return { ok: false, problem: `HTTP ${String(response.status)}` }
+        return { ok: false, problem: `HTTP ${String(response.status)}`, retryable: retryableStatus(response.status) }
       }
       const declared = Number(response.headers.get('content-length'))
       if (Number.isFinite(declared) && declared > MAX_HTML_CHARS) {
         void response.body?.cancel().catch(() => {})
-        return { ok: false, problem: 'response too large' }
+        return { ok: false, problem: 'response too large', retryable: false }
       }
-      const body = await readTextLimited(response, MAX_HTML_CHARS)
-      if (body === null) return { ok: false, problem: 'response too large' }
-      return { ok: true, value: body }
+      try {
+        const body = await readTextLimited(response, MAX_HTML_CHARS)
+        if (body === null) return { ok: false, problem: 'response too large', retryable: false }
+        return { ok: true, value: body }
+      } catch (error) {
+        return { ok: false, problem: problemOf(error), retryable: true }
+      }
     } catch (error) {
-      return { ok: false, problem: problemOf(error) }
+      return { ok: false, problem: problemOf(error), retryable: !signal.aborted }
     }
   }
 
-  private async request(signal: AbortSignal): Promise<ResetRadar> {
-    try {
-      const [tiboStatus, tiboHistory, codexStatus, codexHistory, aiPage] = await Promise.all([
-        this.json(URLS.tiboStatus, signal),
-        this.json(URLS.tiboResets, signal),
-        this.json(URLS.codexStatus, signal),
-        this.json(URLS.codexResets, signal),
-        this.html(URLS.aiPage, signal),
-      ])
-      const now = this.now()
-      const problems: Partial<Record<ResetSourceId, string>> = {}
-      if (!tiboStatus.ok) problems.tibo = tiboStatus.problem
-      else if (!tiboHistory.ok) problems.tibo = tiboHistory.problem
-      if (!codexStatus.ok) problems['codex-resets'] = codexStatus.problem
-      else if (!codexHistory.ok) problems['codex-resets'] = codexHistory.problem
-      if (!aiPage.ok) problems.airesetalert = aiPage.problem
-      const snapshot = buildResetRadar({
-        now,
-        tiboStatus: tiboStatus.ok ? tiboStatus.value : null,
-        tiboHistory: tiboHistory.ok ? tiboHistory.value : null,
-        codexStatus: codexStatus.ok ? codexStatus.value : null,
-        codexHistory: codexHistory.ok ? codexHistory.value : null,
-        aiHtml: aiPage.ok ? aiPage.value : null,
-        problems,
-        fetchedAt: {
-          tibo: tiboStatus.ok ? now : null,
-          'codex-resets': codexStatus.ok ? now : null,
-          airesetalert: aiPage.ok ? now : null,
-        },
-      })
-      return snapshot
-    } catch {
-      return this.unavailable(this.now())
-    }
+  private sourceFetchedAt(source: 'tibo' | 'codex-resets'): number | null {
+    const statusKey: ResetEndpointKey = source === 'tibo' ? 'tiboStatus' : 'codexStatus'
+    const historyKey: ResetEndpointKey = source === 'tibo' ? 'tiboHistory' : 'codexHistory'
+    const status = this.endpoints.get(statusKey)
+    if (status === undefined) return null
+    const history = this.endpoints.get(historyKey)
+    return Math.max(status.fetchedAt, history?.fetchedAt ?? 0)
+  }
+
+  private sourceProblems(): Partial<Record<ResetSourceId, string>> {
+    const problems: Partial<Record<ResetSourceId, string>> = {}
+    const tiboStatus = this.endpointProblems.get('tiboStatus')
+    const tiboHistory = this.endpointProblems.get('tiboHistory')
+    if (tiboStatus !== undefined) problems.tibo = tiboStatus
+    else if (tiboHistory !== undefined) problems.tibo = tiboHistory
+    const codexStatus = this.endpointProblems.get('codexStatus')
+    const codexHistory = this.endpointProblems.get('codexHistory')
+    if (codexStatus !== undefined) problems['codex-resets'] = codexStatus
+    else if (codexHistory !== undefined) problems['codex-resets'] = codexHistory
+    const ai = this.endpointProblems.get('ai')
+    if (ai !== undefined) problems.airesetalert = ai
+    return problems
+  }
+
+  private snapshotNow(now: number): ResetRadar {
+    const tiboStatus = this.endpoints.get('tiboStatus')
+    const tiboHistory = this.endpoints.get('tiboHistory')
+    const codexStatus = this.endpoints.get('codexStatus')
+    const codexHistory = this.endpoints.get('codexHistory')
+    const ai = this.endpoints.get('ai')
+    const snapshot = buildResetRadar({
+      now,
+      tiboStatus: tiboStatus?.value ?? null,
+      tiboHistory: tiboHistory?.value ?? null,
+      codexStatus: codexStatus?.value ?? null,
+      codexHistory: codexHistory?.value ?? null,
+      aiHtml: typeof ai?.value === 'string' ? ai.value : null,
+      problems: this.sourceProblems(),
+      fetchedAt: {
+        tibo: this.sourceFetchedAt('tibo'),
+        'codex-resets': this.sourceFetchedAt('codex-resets'),
+        airesetalert: ai?.fetchedAt ?? null,
+      },
+    })
+    this.value = snapshot
+    return snapshot
   }
 }

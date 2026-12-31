@@ -21,14 +21,19 @@ has a 10-second network timeout. No direct filesystem, environment or subprocess
 
 For the **Codex reset radar**, the feature is **off by default**; its persisted
 switch is `DSH_HOME/codex-oauth-reset.json` containing only an `enabled`
-boolean. While off, the host makes no requests, discards any cache and serves an
-empty disabled snapshot. When the user enables it, the host issues anonymous GET
-requests to fixed URLs: `https://tibo.cc/api/v1/status`, `https://tibo.cc/api/v1/resets?limit=40`,
-`https://codex-resets.com/api/v1/status`, `https://codex-resets.com/api/v1/resets?limit=40`,
-and `https://airesetalert.com/en/`. No credential, account id, cookie or user
-argument is sent to these endpoints. Results are cached in memory for 60 seconds
-(a forced refresh is limited to one per 15 seconds); all-source failures back
-off exponentially from 30 seconds up to 10 minutes. The AI Reset Alert HTML is
+boolean. While off, the host makes no requests, deletes the persisted cache and
+serves an empty disabled snapshot. When the user enables it, the host issues
+anonymous GET requests to fixed URLs: `https://tibo.cc/api/v1/status`,
+`https://tibo.cc/api/v1/resets?limit=40`, `https://codex-resets.com/api/v1/status`,
+`https://codex-resets.com/api/v1/resets?limit=40`, and
+`https://airesetalert.com/en/`. No credential, account id, cookie or user
+argument is sent to these endpoints. Public source payloads are persisted under
+`DSH_HOME/codex-oauth-reset-cache.json` for at most 30 days and served cache-first
+while a background refresh runs. Automatic refreshes run at most once per
+endpoint every 5 minutes when no prediction is active (once per hour per
+endpoint while one is active); manual refreshes are capped at 10 requests per rolling minute
+per endpoint, and transient failures are retried at most twice (1s and 2s)
+within a round. The AI Reset Alert HTML is
 parsed as data only with a 1 MB cap; no page script is executed. History is
 capped to 40 rows. Outbound links from source data are normalized to
 credential-free HTTPS URLs on allow-listed hosts (X/Twitter for announcements,
@@ -37,7 +42,7 @@ The radar result crossing to the browser contains public reset history, public
 prediction text and source links only. The browser stores the alert toggle and a hash of the last seen
 active-prediction set in local storage (no account or usage data). The feature
 switch is host-wide and defaults off; toggling it off aborts an in-flight
-refresh and discards the cached snapshot. TIBO and
+refresh and deletes both the in-memory snapshot and the persisted cache. TIBO and
 Codex Resets are community data (TIBO wraps Codex Resets); AI Reset Alert is an
 independent community site. None is an official OpenAI source.
 
@@ -56,9 +61,16 @@ cancel an in-flight request and clear it. When credentials are ready at startup
 or a sign-in completes, the host warms the shared snapshot with one read so the
 first ring paint does not wait for the network; a warm-up that finds no grant
 is not committed (no cached state and no failure cooldown). While auto-resume is enabled, Codex
-stream activity was seen in the last 10 seconds, and remaining quota is within
-10 points of a configured threshold, the effective TTL is 60 seconds instead of
-five minutes; the manual-refresh interval and failure/429 cooldowns still apply.
+stream activity was seen in the last 10 seconds, the effective TTL shrinks to 60
+seconds (`ACTIVE_REFRESH_MS`), and to 30 seconds (`ACTIVE_TTL_MS`) when the
+latest ready snapshot is within 10 points of a configured threshold. Timer-driven
+refreshes never fire while a Codex LLM call is still in flight: they defer until
+every in-flight call has completed, so quota is only re-read between calls (a
+short retry timer covers an abandoned iterator). A failed request that reports
+quota exhaustion — or any failure while the cached snapshot still clears every
+threshold — also forces one immediate re-read (the source's TTL is bypassed,
+its 10-second minimum interval and cooldowns are not); the manual-refresh
+interval and failure/429 cooldowns still apply.
 
 There is no second copy. In particular this plugin does **not** write an API key,
 does not use the `apiKeyEnv` route, and does not touch `~/.codex/auth.json`.
@@ -83,8 +95,8 @@ Treat the device code, authorization link and callback URL as sensitive. Do not
 share them in screenshots or paste them into issues, chats or logs.
 
 `quota()` returns the shared host snapshot (refreshing it when the effective
-TTL — five minutes by default, or 60 seconds while active near a threshold — or
-a window reset has expired), and `cachedQuota()` returns that snapshot or
+TTL — five minutes by default, 60 seconds while active away from thresholds,
+30 seconds while active near one — or a window reset has expired), and `cachedQuota()` returns that snapshot or
 null without starting a request so the UI can paint cached values first. The
 payload contains only a state, the check time, and the kind, remaining
 percentage, duration and reset time of each available standard window. `refreshQuota()` asks for a forced refresh of the same source

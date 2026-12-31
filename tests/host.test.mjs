@@ -13,7 +13,7 @@
  */
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -203,6 +203,10 @@ test('resetRadar aggregates community sources through the service', async (t) =>
   assert.equal(first.predictions[0]?.id, 's1')
   assert.equal(tiboStatusCalls, 1)
   assert.deepEqual(JSON.parse(await readFile(join(testHome, 'codex-oauth-reset.json'), 'utf8')), { enabled: true })
+  const cacheFile = join(testHome, 'codex-oauth-reset-cache.json')
+  const cachedPayload = JSON.parse(await readFile(cacheFile, 'utf8'))
+  assert.equal(cachedPayload.version, 1)
+  assert.ok(cachedPayload.endpoints.tiboStatus && cachedPayload.endpoints.tiboHistory && cachedPayload.endpoints.ai)
   // A second automatic call is served by the host cache.
   const second = await service.resetRadar()
   assert.equal(second.fetchedAt, first.fetchedAt)
@@ -216,7 +220,60 @@ test('resetRadar aggregates community sources through the service', async (t) =>
   const afterDisable = await service.resetRadar()
   assert.equal(afterDisable.enabled, false)
   assert.equal(tiboStatusCalls, 1)
+  // Disabling removes the persisted cache as well.
+  await assert.rejects(() => access(cacheFile))
   await ctx.fiber.dispose()
+})
+
+test('a fresh service instance serves the persisted reset cache before refreshing', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'codex-oauth-reset-reuse-'))
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  let online = true
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = String(input)
+    if (!online) return new Response('missing', { status: 404 })
+    if (url.includes('tibo.cc/api/v1/status')) {
+      return Response.json({ data: {
+        latest_reset: { id: 'r1', reset_type: 'regular', announced_at: '2026-12-29T00:00:00.000Z', text: 'Reset done' },
+        scheduled_reset: null, active_watch: null, stats: { total: 1 },
+      } })
+    }
+    if (url.includes('tibo.cc/api/v1/resets')) {
+      return Response.json({ data: [
+        { id: 'r1', reset_type: 'regular', announced_at: '2026-12-29T00:00:00.000Z', text: 'Reset done' },
+      ] })
+    }
+    if (url.includes('codex-resets.com/api/v1/status')) {
+      return Response.json({ data: { latest_reset: null, scheduled_reset: null, active_watch: null, stats: { total: 1 } } })
+    }
+    if (url.includes('codex-resets.com/api/v1/resets')) return Response.json({ data: [] })
+    if (url.includes('airesetalert.com')) {
+      return new Response('<section class="reset-hero"><span class="hero-badge">No reset today</span></section>', { status: 200 })
+    }
+    return new Response('not found', { status: 404 })
+  })
+  try {
+    const first = await harness()
+    const enabled = await first.service.setResetEnabled(JSON.stringify({ enabled: true }))
+    assert.equal(enabled.state, 'ready')
+    assert.equal(enabled.history.length, 1)
+    await first.ctx.fiber.dispose()
+    assert.ok(await readFile(join(home, 'codex-oauth-reset-cache.json'), 'utf8'))
+    online = false
+    const second = await harness()
+    const reused = await second.service.resetRadar()
+    assert.equal(reused.enabled, true)
+    assert.equal(reused.state, 'ready')
+    assert.equal(reused.history.length, 1)
+    assert.equal(reused.fetchedAt, enabled.fetchedAt)
+    await second.service.setResetEnabled(JSON.stringify({ enabled: false }))
+    await assert.rejects(() => access(join(home, 'codex-oauth-reset-cache.json')))
+    await second.ctx.fiber.dispose()
+  } finally {
+    process.env.DSH_HOME = previous
+    await rm(home, { recursive: true, force: true })
+  }
 })
 
 test('reset radar settings default off and persist across service instances', async (t) => {
@@ -225,7 +282,7 @@ test('reset radar settings default off and persist across service instances', as
   const home = await mkdtemp(join(tmpdir(), 'codex-oauth-reset-home-'))
   const previous = process.env.DSH_HOME
   process.env.DSH_HOME = home
-  t.mock.method(globalThis, 'fetch', async () => new Response('offline', { status: 503 }))
+  t.mock.method(globalThis, 'fetch', async () => new Response('offline', { status: 404 }))
   try {
     const first = await harness()
     assert.equal((await first.service.resetRadar()).enabled, false)

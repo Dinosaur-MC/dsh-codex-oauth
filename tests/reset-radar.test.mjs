@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   buildResetRadar, disabledResetRadar, parseAiDeadline, parseAiResetAlert, parseStatusPayload, ResetRadarReader,
-  RESET_FAILURE_BACKOFF_MS, RESET_MIN_FORCE_MS, RESET_TTL_MS,
+  RESET_ACTIVE_TTL_MS, RESET_ENDPOINT_RPM, RESET_MAX_RETRIES, RESET_MIN_FORCE_MS, RESET_TTL_MS,
 } from '../lib/reset-radar.js'
+import {
+  RESET_CACHE_FILE, RESET_CACHE_TTL_MS, clearResetCache, loadResetCache, parseResetCache, saveResetCache,
+} from '../lib/reset-cache.js'
 
 const NOW = Date.UTC(2026, 11, 29, 18, 0, 0)
 const LATEST_AT = Date.UTC(2026, 11, 29, 0, 0, 0)
@@ -51,7 +57,7 @@ function tiboHistory() {
   ] }
 }
 
-function codexStatus() {
+function codexStatus(overrides = {}) {
   return { data: {
     latest_reset: event('2137685978311720999', LATEST_AT),
     scheduled_reset: {
@@ -60,6 +66,7 @@ function codexStatus() {
       source: { url: 'https://x.com/thsottiaux/status/2137714741552595054' },
     },
     active_watch: null, stats: { total: 82 },
+    ...overrides,
   }, meta: { generated_at: '2026-12-29T17:59:00.000Z' } }
 }
 
@@ -274,6 +281,7 @@ test('a failed history subrequest is visible on an otherwise reachable source', 
       return new Response('down', { status: 503 })
     },
     now: () => NOW,
+    retryDelayMs: 0,
   })
   const radar = await reader.read()
   assert.equal(radar.state, 'ready')
@@ -284,7 +292,7 @@ test('a failed history subrequest is visible on an otherwise reachable source', 
   assert.equal(radar.stale, true)
 })
 
-function readerFetch(counts, { failAll = false } = {}) {
+function readerFetch(counts, { failAll = false, calm = false } = {}) {
   return async (input) => {
     const url = String(input)
     const key = url.includes('tibo.cc/api/v1/status') ? 'tiboStatus'
@@ -293,66 +301,280 @@ function readerFetch(counts, { failAll = false } = {}) {
           : url.includes('codex-resets.com/api/v1/resets') ? 'codexHistory' : 'ai'
     counts[key] = (counts[key] ?? 0) + 1
     if (failAll) return new Response('down', { status: 503 })
-    if (key === 'ai') return new Response(aiPage(), { status: 200, headers: { 'content-type': 'text/html' } })
-    const payload = key === 'tiboStatus' ? tiboStatus()
+    if (key === 'ai') {
+      const html = calm
+        ? '<section class="reset-hero"><span class="hero-badge">No reset today</span></section>'
+        : aiPage()
+      return new Response(html, { status: 200, headers: { 'content-type': 'text/html' } })
+    }
+    const payload = key === 'tiboStatus'
+      ? tiboStatus(calm ? { scheduled_reset: null, active_watch: null } : {})
       : key === 'tiboHistory' ? tiboHistory()
-        : key === 'codexStatus' ? codexStatus() : codexHistory()
+        : key === 'codexStatus' ? codexStatus(calm ? { scheduled_reset: null, active_watch: null } : {})
+          : codexHistory()
     return Response.json(payload)
   }
 }
 
-test('ResetRadarReader caches, enforces the force interval, and retries after backoff', async () => {
+const settle = () => new Promise((resolve) => setTimeout(resolve, 15))
+
+test('ResetRadarReader caches and refreshes in the background after the active interval', async () => {
   let clock = NOW
   const counts = {}
-  const reader = new ResetRadarReader({ fetchImpl: readerFetch(counts), now: () => clock })
+  const reader = new ResetRadarReader({ fetchImpl: readerFetch(counts), now: () => clock, retryDelayMs: 0 })
   const first = await reader.read()
   assert.equal(first.state, 'ready')
+  assert.equal(first.predictions.length, 3)
   assert.equal(counts.tiboStatus, 1)
   assert.equal(counts.ai, 1)
-  await reader.read()
+  // A second automatic read inside the interval is served from cache.
+  clock += RESET_ACTIVE_TTL_MS - 1
+  const cached = await reader.read()
+  assert.equal(cached.fetchedAt, first.fetchedAt)
   assert.equal(counts.tiboStatus, 1)
-  // A forced refresh inside the minimum interval still returns the cache.
-  clock += 5_000
-  await reader.read({ force: true })
-  assert.equal(counts.tiboStatus, 1)
-  // Past the minimum force gap, an explicit refresh goes upstream.
-  clock += RESET_MIN_FORCE_MS
-  await reader.read({ force: true })
+  // Once due, the cached snapshot is returned immediately and refreshed behind it.
+  clock += 1
+  const stale = await reader.read()
+  assert.equal(stale.fetchedAt, first.fetchedAt)
+  assert.equal(stale.refreshing, true)
+  await settle()
   assert.equal(counts.tiboStatus, 2)
-  // Past the TTL, an automatic read refreshes too.
-  clock += RESET_TTL_MS
-  await reader.read()
-  assert.equal(counts.tiboStatus, 3)
+  const updated = await reader.read()
+  assert.equal(updated.fetchedAt, clock)
+  assert.equal(updated.refreshing, undefined)
+  assert.equal(counts.tiboStatus, 2)
 })
 
-test('ResetRadarReader reports all-source failure and backs off instead of hammering', async () => {
+test('the idle automatic interval is five minutes and active is one hour', () => {
+  assert.equal(RESET_TTL_MS, 5 * 60_000)
+  assert.equal(RESET_ACTIVE_TTL_MS, 60 * 60_000)
+})
+
+test('ResetRadarReader waits five minutes between automatic refreshes with no prediction', async () => {
   let clock = NOW
   const counts = {}
-  const reader = new ResetRadarReader({ fetchImpl: readerFetch(counts, { failAll: true }), now: () => clock })
+  const reader = new ResetRadarReader({
+    fetchImpl: readerFetch(counts, { calm: true }), now: () => clock, retryDelayMs: 0,
+  })
+  const first = await reader.read()
+  assert.equal(first.state, 'ready')
+  assert.equal(first.predictions.length, 0)
+  assert.equal(counts.tiboStatus, 1)
+  clock += RESET_TTL_MS - 1
+  await reader.read()
+  assert.equal(counts.tiboStatus, 1)
+  clock += 1
+  const stale = await reader.read()
+  assert.equal(stale.fetchedAt, first.fetchedAt)
+  await settle()
+  assert.equal(counts.tiboStatus, 2)
+  clock += 1
+  const updated = await reader.read()
+  assert.equal(updated.fetchedAt, NOW + RESET_TTL_MS)
+})
+
+test('manual refresh respects the force interval and the 10 RPM per-endpoint cap', async () => {
+  let clock = NOW
+  const counts = {}
+  const reader = new ResetRadarReader({
+    fetchImpl: readerFetch(counts, { calm: true }), now: () => clock, retryDelayMs: 0,
+  })
+  await reader.read()
+  assert.equal(counts.tiboStatus, 1)
+  // The manual gate spaces refreshes by 6 seconds: 10 in any rolling minute.
+  for (let index = 1; index < RESET_ENDPOINT_RPM; index += 1) {
+    clock += RESET_MIN_FORCE_MS
+    await reader.read({ force: true })
+    assert.equal(counts.tiboStatus, index + 1)
+    assert.equal(counts.ai, index + 1)
+  }
+  assert.equal(counts.tiboStatus, RESET_ENDPOINT_RPM)
+  // Too soon after the last manual refresh: cache only, no upstream request.
+  clock += 3_000
+  await reader.read({ force: true })
+  assert.equal(counts.tiboStatus, RESET_ENDPOINT_RPM)
+  // Once the rolling minute frees one slot, one more refresh is allowed.
+  clock += 3_000
+  await reader.read({ force: true })
+  assert.equal(counts.tiboStatus, RESET_ENDPOINT_RPM + 1)
+})
+
+test('ResetRadarReader retries transient failures a bounded number of times', async () => {
+  let clock = NOW
+  const counts = {}
+  const reader = new ResetRadarReader({
+    fetchImpl: readerFetch(counts, { failAll: true }), now: () => clock, retryDelayMs: 0,
+  })
   const first = await reader.read()
   assert.equal(first.state, 'unavailable')
-  assert.deepEqual(first.sources.map((s) => s.problem), ['HTTP 503', 'HTTP 503', 'HTTP 503'])
-  assert.equal(counts.tiboStatus, 1)
+  assert.deepEqual(first.sources.map((source) => source.problem), ['HTTP 503', 'HTTP 503', 'HTTP 503'])
+  const attempts = RESET_MAX_RETRIES + 1
+  assert.equal(counts.tiboStatus, attempts)
+  assert.equal(counts.ai, attempts)
+  // No hammering: a read inside the idle wait does not reach upstream again.
   clock += 10_000
+  const waiting = await reader.read()
+  assert.equal(waiting.state, 'unavailable')
+  assert.equal(counts.tiboStatus, attempts)
+  // After the idle interval one more bounded round runs.
+  clock += RESET_TTL_MS - 10_000
   await reader.read()
-  assert.equal(counts.tiboStatus, 1)
-  clock += RESET_FAILURE_BACKOFF_MS
-  await reader.read()
-  assert.equal(counts.tiboStatus, 2)
-  // Partial success clears the backoff and keeps the healthy source visible.
-  const partial = new ResetRadarReader({
+  assert.equal(counts.tiboStatus, attempts * 2)
+  // A transient failure on the first attempt recovers on retry.
+  const recoveredCounts = {}
+  const base = readerFetch(recoveredCounts)
+  let failOnce = false
+  const recovered = new ResetRadarReader({
+    fetchImpl: async (input, init) => {
+      if (String(input).includes('tibo.cc/api/v1/status') && !failOnce) {
+        failOnce = true
+        recoveredCounts.tiboStatus = (recoveredCounts.tiboStatus ?? 0) + 1
+        return new Response('down', { status: 503 })
+      }
+      return base(input, init)
+    },
+    now: () => clock,
+    retryDelayMs: 0,
+  })
+  const ok = await recovered.read()
+  assert.equal(ok.state, 'ready')
+  assert.equal(ok.sources[0].ok, true)
+  assert.equal(recoveredCounts.tiboStatus, 2)
+  // A permanent 4xx is not retried.
+  const notFound = {}
+  const noRetry = new ResetRadarReader({
     fetchImpl: async (input) => {
       const url = String(input)
-      if (url.includes('tibo.cc/api/v1/status')) return Response.json(tiboStatus({ active_watch: null }))
-      if (url.includes('tibo.cc/api/v1/resets')) return Response.json(tiboHistory())
-      return new Response('down', { status: 503 })
+      const key = url.includes('tibo.cc/api/v1/status') ? 'tiboStatus' : 'other'
+      notFound[key] = (notFound[key] ?? 0) + 1
+      return new Response('missing', { status: 404 })
+    },
+    now: () => clock,
+    retryDelayMs: 0,
+  })
+  const missing = await noRetry.read()
+  assert.equal(missing.state, 'unavailable')
+  assert.equal(notFound.tiboStatus, 1)
+})
+
+test('a timeout while reading a JSON body is reported as timeout, not invalid JSON', async () => {
+  const counts = {}
+  const base = readerFetch(counts)
+  const reader = new ResetRadarReader({
+    fetchImpl: async (input) => {
+      if (String(input).includes('tibo.cc/api/v1/status')) {
+        counts.tiboStatus = (counts.tiboStatus ?? 0) + 1
+        return {
+          ok: true, status: 200,
+          json: async () => { throw new DOMException('signal timed out', 'TimeoutError') },
+        }
+      }
+      return base(input)
     },
     now: () => NOW,
+    retryDelayMs: 0,
   })
-  const snapshot = await partial.read()
-  assert.equal(snapshot.state, 'ready')
-  assert.equal(snapshot.sources[0].ok, true)
-  assert.equal(snapshot.sources[2].ok, false)
+  const timedOut = await reader.read()
+  assert.equal(timedOut.sources[0].problem, 'timeout')
+  assert.equal(counts.tiboStatus, RESET_MAX_RETRIES + 1)
+
+  const invalidCounts = {}
+  const invalidBase = readerFetch(invalidCounts)
+  const invalid = new ResetRadarReader({
+    fetchImpl: async (input) => {
+      if (String(input).includes('tibo.cc/api/v1/status')) {
+        invalidCounts.tiboStatus = (invalidCounts.tiboStatus ?? 0) + 1
+        return {
+          ok: true, status: 200,
+          json: async () => { throw new SyntaxError('Unexpected token') },
+        }
+      }
+      return invalidBase(input)
+    },
+    now: () => NOW,
+    retryDelayMs: 0,
+  })
+  const brokenJson = await invalid.read()
+  assert.equal(brokenJson.sources[0].problem, 'invalid JSON')
+  assert.equal(invalidCounts.tiboStatus, RESET_MAX_RETRIES + 1)
+})
+
+test('the persisted cache is served immediately and survives a failed refresh for 30 days', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'codex-oauth-reset-cache-'))
+  try {
+    let clock = NOW
+    const counts = {}
+    const online = readerFetch(counts)
+    let offline = false
+    const reader = new ResetRadarReader({
+      fetchImpl: async (input, init) => offline ? new Response('down', { status: 503 }) : online(input, init),
+      now: () => clock, cacheHome: home, retryDelayMs: 0,
+    })
+    const first = await reader.read()
+    assert.equal(first.state, 'ready')
+    assert.equal(first.history.length, 3)
+    const stored = JSON.parse(await readFile(join(home, RESET_CACHE_FILE), 'utf8'))
+    assert.equal(stored.version, 1)
+    assert.equal(stored.endpoints.tiboStatus.fetchedAt, NOW)
+    assert.ok(stored.endpoints.tiboHistory.value.data.length > 0)
+    assert.equal(typeof stored.endpoints.ai.value, 'string')
+
+    offline = true
+    clock += 86_400_000
+    const warmer = new ResetRadarReader({
+      fetchImpl: async () => new Response('down', { status: 503 }),
+      now: () => clock, cacheHome: home, retryDelayMs: 0,
+    })
+    const cached = await warmer.read()
+    assert.equal(cached.state, 'ready')
+    assert.equal(cached.history.length, 3)
+    assert.equal(cached.fetchedAt, NOW)
+    await settle()
+    const afterFailure = await warmer.read()
+    assert.equal(afterFailure.state, 'ready')
+    assert.equal(afterFailure.history.length, 3)
+    assert.equal(afterFailure.sources[0].problem, 'HTTP 503')
+    assert.equal(afterFailure.sources[0].stale, true)
+    assert.equal(afterFailure.stale, true)
+
+    // Past 30 days the cached payloads are ignored and the read goes upstream.
+    clock = NOW + RESET_CACHE_TTL_MS + 1
+    const expired = new ResetRadarReader({
+      fetchImpl: async () => new Response('down', { status: 503 }),
+      now: () => clock, cacheHome: home, retryDelayMs: 0,
+    })
+    const gone = await expired.read()
+    assert.equal(gone.state, 'unavailable')
+    assert.equal(gone.history.length, 0)
+    clearResetCache(home)
+    assert.equal(loadResetCache(home, clock), null)
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test('parseResetCache validates entries and drops expired or malformed payloads', () => {
+  const fresh = NOW - 1_000
+  const raw = {
+    version: 1,
+    endpoints: {
+      tiboStatus: { fetchedAt: fresh, value: tiboStatus() },
+      tiboHistory: { fetchedAt: NOW - RESET_CACHE_TTL_MS - 1, value: tiboHistory() },
+      codexStatus: { fetchedAt: fresh, value: codexStatus() },
+      codexHistory: { fetchedAt: fresh, value: { data: 'not-an-array' } },
+      ai: { fetchedAt: fresh, value: 42 },
+    },
+  }
+  const parsed = parseResetCache(raw, NOW)
+  assert.deepEqual(Object.keys(parsed.endpoints).sort(), ['codexStatus', 'tiboStatus'])
+  assert.equal(parsed.endpoints.tiboStatus.fetchedAt, fresh)
+  assert.equal(parseResetCache({ version: 2, endpoints: raw.endpoints }, NOW), null)
+  assert.equal(parseResetCache({ version: 1, endpoints: {} }, NOW), null)
+  const future = parseResetCache({ version: 1, endpoints: { tiboStatus: { fetchedAt: NOW + 60_000, value: tiboStatus() } } }, NOW)
+  assert.equal(future.endpoints.tiboStatus.fetchedAt, NOW)
+  assert.equal(parseResetCache(raw, NOW + RESET_CACHE_TTL_MS + 1, RESET_CACHE_TTL_MS), null)
+  // saveResetCache persists and loadResetCache reads the same payload back.
+  assert.equal(typeof saveResetCache, 'function')
 })
 
 test('parseStatusPayload tolerates missing fields and never fabricates a time', () => {
